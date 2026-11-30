@@ -10,6 +10,8 @@ import {
   readFilters,
   PRINT_CSS,
   type Filters,
+  PUR_CONT,
+  SAL_CONT,
 } from "../_print-shared";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +46,7 @@ export default async function SalContLgrPage({
   const conditions = [
     gte(schema.extGodownStock.vDate, f.from),
     lte(schema.extGodownStock.vDate, f.to),
-    isNotNull(schema.extGodownStock.salContNo),
+    isNotNull(SAL_CONT),
     ...buildTextFilters(f),
   ];
 
@@ -54,14 +56,14 @@ export default async function SalContLgrPage({
       vNo: schema.extGodownStock.vNo,
       vDate: schema.extGodownStock.vDate,
       purchaseParty: schema.extGodownStock.purchaseParty,
-      salContNo: schema.extGodownStock.salContNo,
+      salContNo: SAL_CONT,
       meter: schema.extGodownStock.meter,
       netMeter: schema.extGodownStock.netMeter,
       total: schema.extGodownStock.total,
     })
     .from(schema.extGodownStock)
     .where(and(...conditions))
-    .orderBy(schema.extGodownStock.salContNo, schema.extGodownStock.vDate)) as Row[];
+    .orderBy(SAL_CONT, schema.extGodownStock.vDate)) as Row[];
 
   const groups = new Map<string, Row[]>();
   for (const r of rows) {

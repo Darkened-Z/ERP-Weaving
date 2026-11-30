@@ -9,6 +9,8 @@ import {
   readFilters,
   PRINT_CSS,
   type Filters,
+  PUR_CONT,
+  SAL_CONT,
 } from "../_print-shared";
 
 export const dynamic = "force-dynamic";
@@ -39,8 +41,8 @@ export default async function SalRegWocPage({
     gte(schema.extGodownStock.vDate, f.from),
     lte(schema.extGodownStock.vDate, f.to),
     or(
-      isNull(schema.extGodownStock.salContNo),
-      isNull(schema.extGodownStock.contNo)
+      isNull(SAL_CONT),
+      isNull(PUR_CONT)
     )!,
     ...buildTextFilters(f),
   ];

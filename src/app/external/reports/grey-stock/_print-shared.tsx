@@ -32,6 +32,16 @@ export type Filters = {
   salContNo: string;
 };
 
+/**
+ * A voucher is bought on EITHER an external Pur Conv Contract (cont_no) OR an
+ * internal Conv Contract WVG (conv_cont_wvg), and sold on EITHER a Conv Cont #
+ * (sal_cont_no) OR a Grey Sale Contract (grey_sale_cont) — the form allows one
+ * of each pair. The reports read whichever is filled (GDN-0107 on GSC-0044 /
+ * IGCC-0014 showed blank in both columns).
+ */
+export const PUR_CONT = sql<string | null>`COALESCE(NULLIF(${schema.extGodownStock.contNo}, ''), NULLIF(${schema.extGodownStock.convContWvg}, ''))`;
+export const SAL_CONT = sql<string | null>`COALESCE(NULLIF(${schema.extGodownStock.salContNo}, ''), NULLIF(${schema.extGodownStock.greySaleCont}, ''))`;
+
 export function buildTextFilters(f: Filters) {
   const extras: ReturnType<typeof sql>[] = [];
   if (f.dspQuality) {
@@ -44,11 +54,11 @@ export function buildTextFilters(f: Filters) {
   }
   if (f.contNo) {
     const pat = `%${escLike(f.contNo)}%`;
-    extras.push(sql`${schema.extGodownStock.contNo} LIKE ${pat} ESCAPE '\\'`);
+    extras.push(sql`${PUR_CONT} LIKE ${pat} ESCAPE '\\'`);
   }
   if (f.salContNo) {
     const pat = `%${escLike(f.salContNo)}%`;
-    extras.push(sql`${schema.extGodownStock.salContNo} LIKE ${pat} ESCAPE '\\'`);
+    extras.push(sql`${SAL_CONT} LIKE ${pat} ESCAPE '\\'`);
   }
   return extras;
 }

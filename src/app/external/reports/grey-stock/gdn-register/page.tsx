@@ -10,6 +10,8 @@ import {
   readFilters,
   PRINT_CSS,
   type Filters,
+  PUR_CONT,
+  SAL_CONT,
 } from "../_print-shared";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +59,7 @@ export default async function GdnRegisterPage({
       kpNo: schema.extGodownStock.kpNo,
       gdnParty: schema.extGodownStock.gdnParty,
       purchaseParty: schema.extGodownStock.purchaseParty,
-      salContNo: schema.extGodownStock.salContNo,
+      salContNo: SAL_CONT,
       meter: schema.extGodownStock.meter,
       netMeter: schema.extGodownStock.netMeter,
       total: schema.extGodownStock.total,

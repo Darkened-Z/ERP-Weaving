@@ -51,7 +51,7 @@ export default async function GreyPartyRegisterPage({
 
   const [stockRows, salContracts, convContracts, accountRows, constructions, yarnCountList] = await Promise.all([
     db.select().from(schema.extGodownStock).where(and(...conditions)).orderBy(sql`purchase_party, v_date, id`),
-    db.select({ contractNo: schema.extGreySalContract.contractNo, party: schema.extGreySalContract.party }).from(schema.extGreySalContract),
+    db.select({ contractNo: schema.extGreySalContract.contractNo, party: schema.extGreySalContract.party, estRate: schema.extGreySalContract.totalCostRate }).from(schema.extGreySalContract),
     db.select({
       contNo: schema.extGreyConvContract.contNo,
       party: schema.extGreyConvContract.party,
@@ -75,6 +75,8 @@ export default async function GreyPartyRegisterPage({
   // Sale party for a stock line = the party on its sale contract (sal cont # or grey sale cont).
   const salPartyByContract = new Map<string, string>();
   for (const c of salContracts) if (c.contractNo && c.party) salPartyByContract.set(c.contractNo, c.party);
+  // Est Rate = the grey sale contract's Total Cost Rate (warp + weft + conversion + selvage), shown beside the sale rate.
+  const estRateByContract = new Map(salContracts.filter((c) => c.contractNo && c.estRate).map((c) => [c.contractNo!, c.estRate!]));
   for (const c of convContracts) if (c.contNo && c.party && !salPartyByContract.has(c.contNo)) salPartyByContract.set(c.contNo, c.party);
   // A line sold on a conversion contract (GCC-) has no sale rate of its own: its rate is the contract's conversion rate.
   const convRateByContract = new Map<string, number>();
@@ -102,6 +104,7 @@ export default async function GreyPartyRegisterPage({
     than: number;
     mtr: number;
     rate: number;
+    estRate: number;
     amount: number;
   };
 
@@ -122,6 +125,7 @@ export default async function GreyPartyRegisterPage({
       than: s.than ?? 0,
       mtr,
       rate,
+      estRate: (salCont && estRateByContract.get(salCont)) || 0,
       amount: Math.round(mtr * rate),
     };
   };
@@ -157,6 +161,7 @@ export default async function GreyPartyRegisterPage({
       than: l.than,
       mtr: l.mtr,
       rate: l.rate,
+      estRate: l.estRate,
       amount: l.amount,
     }))
   );
@@ -187,6 +192,7 @@ export default async function GreyPartyRegisterPage({
                 { key: "than", label: "Than" },
                 { key: "mtr", label: "Mtr" },
                 { key: "rate", label: "Sale Rate" },
+                { key: "estRate", label: "Est Rate" },
                 { key: "amount", label: "Sale Amt" },
               ]}
               filename="grey-register"
@@ -243,13 +249,14 @@ export default async function GreyPartyRegisterPage({
                 <th className="px-2 py-1 border-b border-black text-right">Than</th>
                 <th className="px-2 py-1 border-b border-black text-right">Mtr</th>
                 <th className="px-2 py-1 border-b border-black text-right">Rate</th>
+                <th className="px-2 py-1 border-b border-black text-right" title="Grey sale contract's Total Cost Rate">Est Rate</th>
                 <th className="px-2 py-1 border-b border-black text-right">Sale Amt</th>
               </tr>
             </thead>
             <tbody>
               {groups.length === 0 && (
                 <tr>
-                  <td colSpan={11} className="text-center text-[var(--muted)] py-8">No records found</td>
+                  <td colSpan={12} className="text-center text-[var(--muted)] py-8">No records found</td>
                 </tr>
               )}
               {groups.map((g) => {
@@ -257,7 +264,7 @@ export default async function GreyPartyRegisterPage({
                 return (
                   <Fragment key={g.party}>
                     <tr className="bg-black text-white">
-                      <td colSpan={11} className="px-2 py-1 mono text-[12px] font-bold">
+                      <td colSpan={12} className="px-2 py-1 mono text-[12px] font-bold">
                         {g.party}{code ? `  (${code})` : ""}
                       </td>
                     </tr>
@@ -273,6 +280,7 @@ export default async function GreyPartyRegisterPage({
                         <td className="px-2 py-0.5 mono text-right">{l.than ? fmt0(l.than) : "-"}</td>
                         <td className="px-2 py-0.5 mono text-right">{l.mtr ? fmt2(l.mtr) : "-"}</td>
                         <td className="px-2 py-0.5 mono text-right">{l.rate ? fmt2(l.rate) : "-"}</td>
+                        <td className="px-2 py-0.5 mono text-right">{l.estRate ? fmt2(l.estRate) : "-"}</td>
                         <td className="px-2 py-0.5 mono text-right font-semibold">{l.amount ? fmt0(l.amount) : "-"}</td>
                       </tr>
                     ))}
@@ -281,6 +289,7 @@ export default async function GreyPartyRegisterPage({
                       <td className="px-2 py-1 mono text-right">{fmt0(sum(g.lines, "comm"))}</td>
                       <td className="px-2 py-1 mono text-right">{fmt0(sum(g.lines, "than"))}</td>
                       <td className="px-2 py-1 mono text-right">{fmt2(sum(g.lines, "mtr"))}</td>
+                      <td className="px-2 py-1"></td>
                       <td className="px-2 py-1"></td>
                       <td className="px-2 py-1 mono text-right">{fmt0(sum(g.lines, "amount"))}</td>
                     </tr>
@@ -295,6 +304,7 @@ export default async function GreyPartyRegisterPage({
                   <td className="px-2 py-1.5 mono text-right">{fmt0(grand.comm)}</td>
                   <td className="px-2 py-1.5 mono text-right">{fmt0(grand.than)}</td>
                   <td className="px-2 py-1.5 mono text-right">{fmt2(grand.mtr)}</td>
+                  <td className="px-2 py-1.5"></td>
                   <td className="px-2 py-1.5"></td>
                   <td className="px-2 py-1.5 mono text-right">{fmt0(grand.amount)}</td>
                 </tr>

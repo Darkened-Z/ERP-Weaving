@@ -10,6 +10,8 @@ import {
   readFilters,
   PRINT_CSS,
   type Filters,
+  PUR_CONT,
+  SAL_CONT,
 } from "../_print-shared";
 
 export const dynamic = "force-dynamic";
@@ -39,8 +41,8 @@ export default async function SalRegWcPage({
   const conditions = [
     gte(schema.extGodownStock.vDate, f.from),
     lte(schema.extGodownStock.vDate, f.to),
-    isNotNull(schema.extGodownStock.salContNo),
-    isNotNull(schema.extGodownStock.contNo),
+    isNotNull(SAL_CONT),
+    isNotNull(PUR_CONT),
     ...buildTextFilters(f),
   ];
 
@@ -104,8 +106,8 @@ export default async function SalRegWcPage({
                   <tr key={r.id}>
                     <td className="mono">{r.vDate}</td>
                     <td className="mono">{r.vNo}</td>
-                    <td className="mono">{r.contNo ?? "-"}</td>
-                    <td className="mono">{r.salContNo ?? "-"}</td>
+                    <td className="mono">{r.contNo || r.convContWvg || "-"}</td>
+                    <td className="mono">{r.salContNo || r.greySaleCont || "-"}</td>
                     <td>{partyLabel(r.purchaseParty)}</td>
                     <td>{partyLabel(r.gdnParty)}</td>
                     <td className="num">{r.netMeter != null ? fmt(r.netMeter) : "-"}</td>

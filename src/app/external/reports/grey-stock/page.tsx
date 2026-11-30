@@ -6,6 +6,7 @@ import { db, schema } from "@/db";
 import { and, gte, lte, sql } from "drizzle-orm";
 import { today as todayFn, monthsAgo } from "@/lib/time";
 import { DateBox } from "@/components/date-box";
+import { PUR_CONT, SAL_CONT } from "./_print-shared";
 
 export const dynamic = "force-dynamic";
 
@@ -67,11 +68,11 @@ export default async function GreyStockPage({
   }
   if (contNo) {
     const pat = `%${escLike(contNo)}%`;
-    conditions.push(sql`${schema.extGodownStock.contNo} LIKE ${pat} ESCAPE '\\'`);
+    conditions.push(sql`${PUR_CONT} LIKE ${pat} ESCAPE '\\'`);
   }
   if (salContNo) {
     const pat = `%${escLike(salContNo)}%`;
-    conditions.push(sql`${schema.extGodownStock.salContNo} LIKE ${pat} ESCAPE '\\'`);
+    conditions.push(sql`${SAL_CONT} LIKE ${pat} ESCAPE '\\'`);
   }
 
   const rows = await db
@@ -117,8 +118,8 @@ export default async function GreyStockPage({
                 purchaseParty: r.purchaseParty ?? "",
                 gdnParty: r.gdnParty ?? "",
                 dspQuality: r.dspQuality ?? "",
-                contNo: r.contNo ?? "",
-                salContNo: r.salContNo ?? "",
+                contNo: r.contNo || r.convContWvg || "",
+                salContNo: r.salContNo || r.greySaleCont || "",
                 meter: r.meter,
                 netMeter: r.netMeter,
                 total: r.total,
@@ -278,8 +279,8 @@ export default async function GreyStockPage({
                         <div className="text-[11px] text-[var(--muted)]">{greyDescMap.get(r.dspQuality)}</div>
                       ) : null}
                     </td>
-                    <td className="mono text-[13px]">{r.contNo ?? "-"}</td>
-                    <td className="mono text-[13px]">{r.salContNo ?? "-"}</td>
+                    <td className="mono text-[13px]">{r.contNo || r.convContWvg || "-"}</td>
+                    <td className="mono text-[13px]">{r.salContNo || r.greySaleCont || "-"}</td>
                     <td className="mono text-right">{r.meter != null ? fmt(r.meter) : "-"}</td>
                     <td className="mono text-right">{r.netMeter != null ? fmt(r.netMeter) : "-"}</td>
                     <td className="mono text-right">{r.total != null ? fmt(r.total) : "-"}</td>
