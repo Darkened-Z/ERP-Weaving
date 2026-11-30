@@ -78,10 +78,12 @@ export default async function GreyPartyRegisterPage({
   // Est Rate = the grey sale contract's Total Cost Rate (warp + weft + conversion + selvage), shown beside the sale rate.
   const estRateByContract = new Map(salContracts.filter((c) => c.contractNo && c.estRate).map((c) => [c.contractNo!, c.estRate!]));
   for (const c of convContracts) if (c.contNo && c.party && !salPartyByContract.has(c.contNo)) salPartyByContract.set(c.contNo, c.party);
-  // A line sold on a conversion contract (GCC-) has no sale rate of its own: its rate is the contract's conversion rate.
+  // A line sold on a conversion contract (GCC-) has no sale rate of its own: its rate is the contract's
+  // grey rate (the actual rate, owner 2026-11-30 — it showed the 30-odd conversion charge), then rate/mtr,
+  // and the conversion rate only when neither is set.
   const convRateByContract = new Map<string, number>();
   for (const c of convContracts) {
-    const r = c.convRate || c.grayRate || c.rateMtr || 0;
+    const r = c.grayRate || c.rateMtr || c.convRate || 0;
     if (c.contNo && r > 0) convRateByContract.set(c.contNo, r);
   }
   const partyCodeByName = new Map(accountRows.map((r) => [r.description, r.code]));
