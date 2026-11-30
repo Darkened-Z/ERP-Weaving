@@ -39,7 +39,7 @@ const infoCls = "input-box mono text-[12px] bg-gray-100";
 export default async function DailyProductionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ id?: string; adding?: string; error?: string; find?: string; thru?: string; than?: string; dv?: string; loom?: string; beam?: string }>;
+  searchParams: Promise<{ id?: string; adding?: string; all?: string; error?: string; find?: string; thru?: string; than?: string; dv?: string; loom?: string; beam?: string }>;
 }) {
   const params = await searchParams;
   const idParam = params.id ? parseInt(params.id, 10) : NaN;
@@ -50,20 +50,32 @@ export default async function DailyProductionPage({
   const escFind = findFilter != null ? escLike(findFilter) : undefined;
   const pat = escFind ? `%${escFind}%` : "";
 
-  const list = findFilter
-    ? await db
-        .select()
-        .from(schema.intDailyProduction)
-        .where(sql`
-          ${schema.intDailyProduction.vNo} LIKE ${pat} ESCAPE '\\' OR
-          ${schema.intDailyProduction.shedNo} LIKE ${pat} ESCAPE '\\' OR
-          ${schema.intDailyProduction.setNo} LIKE ${pat} ESCAPE '\\' OR
-          ${schema.intDailyProduction.designNo} LIKE ${pat} ESCAPE '\\'
-        `)
-        .orderBy(desc(schema.intDailyProduction.id))
-    : await db.select().from(schema.intDailyProduction).orderBy(desc(schema.intDailyProduction.id));
+  // The list used to carry every voucher ever entered (2,600 rows, 1.7 MB) into
+  // the page and the Excel button on every load. It now shows the latest
+  // LIST_LIMIT; Find searches all of them and "Show all" loads the lot.
+  const P = schema.intDailyProduction;
+  const LIST_LIMIT = 200;
+  const showAll = params.all === "1" || !!findFilter;
+  const listCols = {
+    id: P.id, vNo: P.vNo, vDate: P.vDate, lvNo: P.lvNo, shedNo: P.shedNo, setNo: P.setNo, designNo: P.designNo, grade: P.grade,
+    foldingStock: P.foldingStock, productQuality: P.productQuality, productBrand: P.productBrand, convContParty: P.convContParty,
+    beamContParty: P.beamContParty, szgParty: P.szgParty, lotNo: P.lotNo, billingStatus: P.billingStatus,
+  };
+  const listQuery = findFilter
+    ? db.select(listCols).from(P).where(sql`
+          ${P.vNo} LIKE ${pat} ESCAPE '\\' OR
+          ${P.shedNo} LIKE ${pat} ESCAPE '\\' OR
+          ${P.setNo} LIKE ${pat} ESCAPE '\\' OR
+          ${P.designNo} LIKE ${pat} ESCAPE '\\'
+        `).orderBy(desc(P.id))
+    : db.select(listCols).from(P).orderBy(desc(P.id));
+  const [list, [selectedRow], [{ n: voucherCount }]] = await Promise.all([
+    showAll ? listQuery : listQuery.limit(LIST_LIMIT),
+    isEditing ? db.select().from(P).where(eq(P.id, idParam)) : Promise.resolve([]),
+    db.select({ n: sql<number>`count(*)` }).from(P),
+  ]);
 
-  const selected = isEditing ? list.find((r) => r.id === idParam) ?? null : null;
+  const selected = selectedRow ?? null;
   const editing = isAdding ? null : selected;
   // Production is entered the next day, so a new voucher starts on the date of
   // the voucher entered last, not today (owner 2026-11-09).
@@ -676,19 +688,17 @@ export default async function DailyProductionPage({
   const maxLvNo = Number(lvRow[0]?.m ?? 0);
 
 
-  const totalRowsList = list.map((r) => ({ id: r.id }));
-
   const rowTotals = new Map<number, number>();
-  if (totalRowsList.length) {
-    const allSets = await db
+  if (list.length) {
+    const sums = await db
       .select({
         productionId: schema.intDailyProductionSet.productionId,
-        totalCount: schema.intDailyProductionSet.totalCount,
+        total: sql<number>`COALESCE(SUM(${schema.intDailyProductionSet.totalCount}), 0)`,
       })
-      .from(schema.intDailyProductionSet);
-    for (const s of allSets) {
-      rowTotals.set(s.productionId, (rowTotals.get(s.productionId) ?? 0) + (s.totalCount ?? 0));
-    }
+      .from(schema.intDailyProductionSet)
+      .where(showAll ? undefined : inArray(schema.intDailyProductionSet.productionId, list.map((r) => r.id)))
+      .groupBy(schema.intDailyProductionSet.productionId);
+    for (const s of sums) rowTotals.set(s.productionId, Number(s.total));
   }
 
   async function saveAction(_prev: SaveError, formData: FormData): Promise<SaveError> {
@@ -1442,8 +1452,13 @@ export default async function DailyProductionPage({
           <div>
             <h1 className="page-title">DAILY PRODUCTION ( WVG )</h1>
             <p className="text-[13px] text-[var(--muted)] mt-2">
-              {list.length} entr{list.length === 1 ? "y" : "ies"}
-              {findFilter ? ` matching "${findFilter}"` : ""}
+              {findFilter ? (
+                <>{list.length} entr{list.length === 1 ? "y" : "ies"} matching &quot;{findFilter}&quot;</>
+              ) : showAll ? (
+                <>All {list.length} entries</>
+              ) : (
+                <>Latest {list.length} of {voucherCount} entries · <a href="/inventory/daily-production?all=1" className="underline">Show all</a> (slower, for a full Excel export)</>
+              )}
             </p>
           </div>
           <ExcelExportButton
@@ -1999,20 +2014,20 @@ export default async function DailyProductionPage({
                 {list.map((r) => {
                   const isSel = r.id === selected?.id;
                   const href = `/inventory/daily-production?id=${r.id}`;
-                  const style = { color: isSel ? "white" : "inherit" } as const;
                   const total = rowTotals.get(r.id) ?? 0;
+                  // One link per row, stretched over the whole row — ten links a row made the list most of the page's weight.
                   return (
-                    <tr key={r.id} className={isSel ? "bg-black text-white" : "cursor-pointer hover:bg-gray-50"}>
-                      <td className="mono text-[13px]"><a href={href} className="no-underline block" style={style}>{r.vNo}</a></td>
-                      <td className="mono text-[12px]"><a href={href} className="no-underline block" style={style}>{r.vDate}</a></td>
-                      <td className="mono text-[12px]"><a href={href} className="no-underline block" style={style}>{r.shedNo ?? "-"}</a></td>
-                      <td className="mono text-[12px]"><a href={href} className="no-underline block" style={style}>{r.setNo ?? "-"}</a></td>
-                      <td className="mono text-[12px]"><a href={href} className="no-underline block" style={style}>{r.designNo ?? "-"}</a></td>
-                      <td className="mono text-[12px]"><a href={href} className="no-underline block" style={style}>{r.grade ?? "-"}</a></td>
-                      <td className="text-[13px]"><a href={href} className="no-underline block" style={style}>{r.productQuality ?? "-"}</a></td>
-                      <td className="text-[13px]"><a href={href} className="no-underline block" style={style}>{r.productBrand ?? "-"}</a></td>
-                      <td className="mono text-[12px]"><a href={href} className="no-underline block" style={style}>{r.billingStatus ?? "-"}</a></td>
-                      <td className="mono text-[12px] text-right"><a href={href} className="no-underline block" style={style}>{total || "-"}</a></td>
+                    <tr key={r.id} className={`relative text-[12px] mono ${isSel ? "bg-black text-white" : "cursor-pointer hover:bg-gray-50"}`}>
+                      <td className="text-[13px]"><a href={href} className="no-underline [color:inherit] after:absolute after:inset-0">{r.vNo}</a></td>
+                      <td>{r.vDate}</td>
+                      <td>{r.shedNo ?? "-"}</td>
+                      <td>{r.setNo ?? "-"}</td>
+                      <td>{r.designNo ?? "-"}</td>
+                      <td>{r.grade ?? "-"}</td>
+                      <td className="font-sans text-[13px]">{r.productQuality ?? "-"}</td>
+                      <td className="font-sans text-[13px]">{r.productBrand ?? "-"}</td>
+                      <td>{r.billingStatus ?? "-"}</td>
+                      <td className="text-right">{total || "-"}</td>
                     </tr>
                   );
                 })}
