@@ -8,7 +8,7 @@ import { db, schema } from "@/db";
 import { and, eq, lte, like } from "drizzle-orm";
 import { today as todayIso } from "@/lib/time";
 import { requireSession } from "@/lib/auth";
-import { agingDueDate, agingOpenItems } from "@/lib/aging-open-items";
+import { AGING_SETTLED_BELOW, agingDueDate, agingOpenItems } from "@/lib/aging-open-items";
 
 export const dynamic = "force-dynamic";
 
@@ -193,7 +193,7 @@ export async function AgingDetailReport({
       return { code, name: nameByCode.get(code) ?? code, lines, closing, unappliedCredit: settled.unappliedCredit };
     })
     // A party that has settled to nothing is not aging.
-    .filter((x) => Math.abs(x.closing) >= 0.01)
+    .filter((x) => Math.abs(x.closing) >= AGING_SETTLED_BELOW)
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const grand = parties.reduce((s, x) => s + x.closing, 0);

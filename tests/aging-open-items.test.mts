@@ -59,3 +59,10 @@ test("cash purchases are due on their purchase date; recorded credit terms retai
   assert.equal(agingDueDate("2026-10-08", "DUE", "2026-11-07", null), "2026-11-07");
   assert.equal(agingDueDate("2026-10-08", "DUE", null, null), "");
 });
+
+test("paisa left after a payment counts as settled", () => {
+  const result = agingOpenItems([entry(51, "2026-10-01", 100000.27), entry(1, "2026-10-05", -100000), entry(52, "2026-10-06", 5000)]);
+  assert.deepEqual(result.items.map((item) => [item.vno, item.amount]), [[52, 5000]]);
+  const overpaid = agingOpenItems([entry(1, "2026-10-01", 50), entry(2, "2026-10-02", -50.4)]);
+  assert.equal(overpaid.unappliedCredit, 0);
+});

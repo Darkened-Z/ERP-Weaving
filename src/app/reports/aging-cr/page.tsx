@@ -1,3 +1,4 @@
+import { AGING_SETTLED_BELOW } from "@/lib/aging-open-items";
 import { Fragment } from "react";
 import { Shell } from "@/components/shell";
 import { PrintButton } from "@/components/print-button";
@@ -98,7 +99,7 @@ export default async function AgingCreditorsPage({
     }
   }
 
-  const rows = [...byParty.values()].filter((r) => Math.abs(r.total) > 0.01).sort((a, b) => a.code.localeCompare(b.code));
+  const rows = [...byParty.values()].filter((r) => Math.abs(r.total) >= AGING_SETTLED_BELOW).sort((a, b) => a.code.localeCompare(b.code));
 
   // Parties read better under the head they belong to — CREDITORS - YARN
   // PURCHASE, CREDITORS - SIZING — because that is how the mill thinks about
@@ -239,7 +240,7 @@ export default async function AgingCreditorsPage({
                         const v = (r as unknown as Record<string, number>)[b.key];
                         return (
                           <td key={b.key} className="mono text-right">
-                            {Math.abs(v) > 0.01 ? fmt(v) : "-"}
+                            {Math.abs(v) >= AGING_SETTLED_BELOW ? fmt(v) : "-"}
                           </td>
                         );
                       })}

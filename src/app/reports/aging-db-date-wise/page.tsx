@@ -1,3 +1,4 @@
+import { AGING_SETTLED_BELOW } from "@/lib/aging-open-items";
 import { Shell } from "@/components/shell";
 import { PrintButton } from "@/components/print-button";
 import { ExcelExportButton } from "@/components/excel-export-button";
@@ -109,7 +110,7 @@ export default async function AgingDebtorsDateWisePage({
 
   const groupedMap = new Map<string, { name: string; lines: Line[]; total: number }>();
   for (const l of lines) {
-    if (Math.abs(partyRunning.get(l.code) ?? 0) < 0.01) continue;
+    if (Math.abs(partyRunning.get(l.code) ?? 0) < AGING_SETTLED_BELOW) continue;
     let g = groupedMap.get(l.code);
     if (!g) {
       g = { name: l.name, lines: [], total: partyRunning.get(l.code) ?? 0 };
@@ -125,7 +126,7 @@ export default async function AgingDebtorsDateWisePage({
   const grandTotal = [...groupedMap.values()].reduce((s, g) => s + g.total, 0);
 
   const excelRows = lines
-    .filter((l) => Math.abs(partyRunning.get(l.code) ?? 0) > 0.01)
+    .filter((l) => Math.abs(partyRunning.get(l.code) ?? 0) >= AGING_SETTLED_BELOW)
     .map((l) => ({
       code: l.code,
       party: l.name,

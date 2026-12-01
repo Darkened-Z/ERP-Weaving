@@ -12,6 +12,9 @@ export type AgingOpenItem = AgingEntry & {
   accum: number;
 };
 
+/** Balances under Rs 1 are paisa rounding left by payments, not money owed. */
+export const AGING_SETTLED_BELOW = 1;
+
 export function agingDueDate(purchaseDate: string, term: string | null | undefined, sourceDueDate: string | null | undefined, ledgerDueDate: string | null | undefined) {
   if (sourceDueDate) return sourceDueDate;
   if (ledgerDueDate) return ledgerDueDate;
@@ -48,10 +51,10 @@ export function agingOpenItems(entries: AgingEntry[]) {
 
   let accumCents = 0;
   const items: AgingOpenItem[] = charges
-    .filter((charge) => charge.remainingCents > 0)
+    .filter((charge) => charge.remainingCents >= AGING_SETTLED_BELOW * 100)
     .map(({ remainingCents, originalAmount, ...entry }) => {
       accumCents += remainingCents;
       return { ...entry, originalAmount, amount: remainingCents / 100, accum: accumCents / 100 };
     });
-  return { items, closing: closingCents / 100, unappliedCredit: advanceCents / 100 };
+  return { items, closing: closingCents / 100, unappliedCredit: advanceCents >= AGING_SETTLED_BELOW * 100 ? advanceCents / 100 : 0 };
 }

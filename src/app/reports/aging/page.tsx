@@ -1,3 +1,4 @@
+import { AGING_SETTLED_BELOW } from "@/lib/aging-open-items";
 import { Shell } from "@/components/shell";
 import { db, schema } from "@/db";
 import { sql } from "drizzle-orm";
@@ -29,7 +30,7 @@ export default async function AgingPage() {
       const b = balanceMap.get(a.code);
       if (!b) return null;
       const net = (b.totalCredit ?? 0) - (b.totalDebit ?? 0);
-      if (net === 0) return null;
+      if (Math.abs(net) < AGING_SETTLED_BELOW) return null;
       return {
         code: a.code,
         name: a.description ?? "",
@@ -55,7 +56,7 @@ export default async function AgingPage() {
       const b = balanceMap.get(a.code);
       if (!b) return null;
       const net = (b.totalDebit ?? 0) - (b.totalCredit ?? 0);
-      if (net === 0) return null;
+      if (Math.abs(net) < AGING_SETTLED_BELOW) return null;
       return {
         code: a.code,
         name: a.description ?? "",
