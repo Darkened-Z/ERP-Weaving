@@ -254,6 +254,7 @@ export const SECTIONS = [
       { href: "/settings/posting-accounts", label: "Posting Accounts", key: "posting-accounts" },
       { href: "/settings/users", label: "Users & Roles", key: "users" },
       { href: "/settings/cost-centers", label: "Cost Centers", key: "cost-centers" },
+      { href: "/settings/task-categories", label: "Task Categories", key: "task-categories" },
       { href: "/settings/fiscal-years", label: "Fiscal Years", key: "fiscal-years" },
       { href: "/settings/locking", label: "System Locking", key: "locking" },
       { href: "/settings/backup", label: "Daily Backup", key: "backup" },

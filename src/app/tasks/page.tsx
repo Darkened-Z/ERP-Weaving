@@ -9,10 +9,10 @@ import { taskDashboard } from "@/lib/task-dashboard";
 import { BoardColumns, DashboardView, type BoardTask } from "./task-views";
 import {
   FINISHED,
-  TASK_CATEGORIES,
   TASK_PRIORITIES,
   TASK_STATUSES,
   categoryLabel,
+  loadTaskCategories,
   ensureTaskTables,
   isOverdue,
   materializeRepeats,
@@ -54,6 +54,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
   const session = await requireSession();
   await ensureTaskTables();
   await materializeRepeats();
+  const cats = await loadTaskCategories();
 
   const asOf = today();
   const users = await db.select({ id: schema.users.id, fullName: schema.users.fullName }).from(schema.users);
@@ -119,7 +120,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
           <div className="flex gap-2 flex-wrap">
             <ExcelExportButton
               rows={rows.map((t) => ({
-                taskNo: t.taskNo, title: t.title, category: categoryLabel(t.category), priority: priorityLabel(t.priority),
+                taskNo: t.taskNo, title: t.title, category: categoryLabel(t.category, cats), priority: priorityLabel(t.priority),
                 status: statusLabel(t.status), start: t.startDate ?? "", users: names(people.get(t.id)?.assignees),
                 by: uname.get(t.creatorUserId) ?? "", repeat: repeatLabel({ rule: t.repeatRule as RepeatRule, every: t.repeatEvery, unit: t.repeatUnit as RepeatUnit | null, days: parseWeekdays(t.repeatDays), dates: parseMonthDates(t.repeatDates) }),
               }))}
@@ -181,7 +182,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
           </select>
           <select name="category" defaultValue={p.category ?? ""} className="input-box !w-[160px]">
             <option value="">All categories</option>
-            {TASK_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            {cats.map((c) => <option key={c.value} value={c.value}>{c.label}{c.hidden ? " (hidden)" : ""}</option>)}
           </select>
           <select name="priority" defaultValue={p.priority ?? ""} className="input-box !w-[120px]">
             <option value="">All priorities</option>
@@ -216,7 +217,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="mono text-[11px] text-[var(--muted)]">{t.taskNo}</span>
                       <span className={`text-[10px] px-1.5 py-0.5 font-semibold ${priorityClass(t.priority)}`}>{priorityLabel(t.priority)}</span>
-                      <span className="text-[11px] text-[var(--muted)]">{categoryLabel(t.category)}</span>
+                      <span className="text-[11px] text-[var(--muted)]">{categoryLabel(t.category, cats)}</span>
                       {rep && <span className="text-[10px] border border-[var(--border)] px-1.5">{rep}</span>}
                     </div>
                     <div className="font-semibold text-[14px] truncate">{t.title}</div>

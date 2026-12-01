@@ -1,6 +1,6 @@
 import { db, schema } from "@/db";
 import { isResponse, json, mobileSession } from "@/lib/mobile-api";
-import { TASK_CATEGORIES, TASK_PRIORITIES, isTaskAdmin } from "@/lib/tasks";
+import { TASK_PRIORITIES, isTaskAdmin, loadTaskCategories } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   return json({
     user: { id: s.userId, name: s.fullName, admin },
     users,
-    categories: TASK_CATEGORIES,
+    categories: (await loadTaskCategories()).filter((c) => !c.hidden).map(({ value, label }) => ({ value, label })),
     priorities: TASK_PRIORITIES.map(({ value, label }) => ({ value, label })),
   });
 }

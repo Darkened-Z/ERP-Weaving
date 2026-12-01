@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache";
 import { parseImages } from "@/lib/attachments";
 import {
   categoryLabel,
+  loadTaskCategories,
   contactsFor,
   ensureTaskTables,
   isOverdue,
@@ -35,6 +36,7 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
   const taskId = parseInt(id, 10);
   const session = await requireSession();
   await ensureTaskTables();
+  const cats = await loadTaskCategories();
 
   const [task] = await db.select().from(schema.tasks).where(eq(schema.tasks.id, taskId));
   if (!task) notFound();
@@ -116,7 +118,7 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
           <div className="flex items-center gap-2 flex-wrap mb-1">
             <span className="mono text-[12px] text-[var(--muted)]">{task.taskNo}</span>
             <span className={`text-[10px] px-1.5 py-0.5 font-semibold ${priorityClass(task.priority)}`}>{priorityLabel(task.priority)}</span>
-            <span className="text-[12px] text-[var(--muted)]">{categoryLabel(task.category)}</span>
+            <span className="text-[12px] text-[var(--muted)]">{categoryLabel(task.category, cats)}</span>
             {rep && <span className="text-[10px] border border-[var(--border)] px-1.5">{rep}{task.repeatEnd ? ` until ${dmy(task.repeatEnd)}` : ""}</span>}
             <span className="ml-auto text-[12px] font-bold">{statusLabel(task.status)}</span>
           </div>

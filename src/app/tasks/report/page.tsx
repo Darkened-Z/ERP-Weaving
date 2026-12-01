@@ -7,7 +7,7 @@ import { db, schema } from "@/db";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { requireSession } from "@/lib/auth";
 import { addDays, toKarachiDate, today } from "@/lib/time";
-import { categoryLabel, ensureTaskTables, isTaskAdmin, materializeRepeats, priorityLabel } from "@/lib/tasks";
+import { categoryLabel, loadTaskCategories, ensureTaskTables, isTaskAdmin, materializeRepeats, priorityLabel } from "@/lib/tasks";
 import { OUTCOME_LABEL, outcome, score, type Outcome, type Score } from "@/lib/task-performance";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +32,7 @@ export default async function TaskReportPage({ searchParams }: { searchParams: P
   const session = await requireSession();
   await ensureTaskTables();
   await materializeRepeats();
+  const cats = await loadTaskCategories();
   const p = await searchParams;
   const asOf = today();
   const to = p.to?.trim() || addDays(asOf, 7);
@@ -90,7 +91,7 @@ export default async function TaskReportPage({ searchParams }: { searchParams: P
             <PrintButton />
             <ExcelExportButton
               rows={(detail ? [detail] : rows).flatMap((r) => r.items.map((i) => ({
-                user: r.name, taskNo: i.task.taskNo, title: i.task.title, category: categoryLabel(i.task.category), priority: priorityLabel(i.task.priority),
+                user: r.name, taskNo: i.task.taskNo, title: i.task.title, category: categoryLabel(i.task.category, cats), priority: priorityLabel(i.task.priority),
                 due: i.task.startDate ?? "", done: i.doneOn ?? "", result: OUTCOME_LABEL[i.outcome], daysLate: i.daysLate || "",
               })))}
               columns={[

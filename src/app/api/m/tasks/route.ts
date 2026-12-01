@@ -1,7 +1,7 @@
 import { db, schema } from "@/db";
 import { and, gte, inArray, notInArray, or } from "drizzle-orm";
 import { isResponse, json, mobileSession } from "@/lib/mobile-api";
-import { FINISHED, TASK_CATEGORIES, TASK_PRIORITIES, isTaskAdmin, materializeRepeatsSometimes, nextTaskNo, visibleTaskIds } from "@/lib/tasks";
+import { FINISHED, TASK_PRIORITIES, loadTaskCategories, isTaskAdmin, materializeRepeatsSometimes, nextTaskNo, visibleTaskIds } from "@/lib/tasks";
 import { announceNewTask } from "@/lib/task-actions";
 import { reminderAt, type ReminderTiming, type ReminderUnit } from "@/lib/task-schedule";
 import { today } from "@/lib/time";
@@ -93,12 +93,13 @@ export async function POST(req: Request) {
   const remindBefore = Number(b?.remindMinutesBefore);
   const now = new Date().toISOString();
 
+  const cats = await loadTaskCategories();
   const taskId = await db.transaction(async (tx) => {
     const [row] = await tx.insert(schema.tasks).values({
       taskNo: await nextTaskNo(tx),
       title,
       description: String(b?.description ?? "").trim().slice(0, 4000) || null,
-      category: TASK_CATEGORIES.some((c) => c.value === b?.category) ? String(b!.category) : "GENERAL",
+      category: cats.some((c) => !c.hidden && c.value === b?.category) ? String(b!.category) : "GENERAL",
       priority: TASK_PRIORITIES.some((p) => p.value === b?.priority) ? String(b!.priority) : "NORMAL",
       status: "OPEN", creatorUserId: s.userId, startDate, startTime, createdAt: now, updatedAt: now,
     }).returning({ id: schema.tasks.id });

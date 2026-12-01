@@ -9,6 +9,7 @@ import { addDays, today } from "@/lib/time";
 import {
   FINISHED,
   categoryLabel,
+  loadTaskCategories,
   ensureTaskTables,
   materializeRepeats,
   priorityClass,
@@ -25,6 +26,7 @@ export default async function MyTasksPage() {
   const session = await requireSession();
   await ensureTaskTables();
   await materializeRepeats();
+  const cats = await loadTaskCategories();
 
   async function markDone(formData: FormData) {
     "use server";
@@ -107,7 +109,7 @@ export default async function MyTasksPage() {
                     <Link prefetch={false} href={`/tasks/${t.id}`} className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className={`text-[10px] px-1.5 py-0.5 font-semibold ${priorityClass(t.priority)}`}>{priorityLabel(t.priority)}</span>
-                        <span className="text-[11px] text-[var(--muted)]">{categoryLabel(t.category)}</span>
+                        <span className="text-[11px] text-[var(--muted)]">{categoryLabel(t.category, cats)}</span>
                         {items.length > 0 && <span className="mono text-[11px]">{ticked}/{items.length}</span>}
                       </div>
                       <div className="font-semibold text-[14px] truncate">{t.title}</div>

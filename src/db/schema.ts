@@ -912,6 +912,14 @@ export const taskHistory = sqliteTable("task_history", {
 });
 
 /** Repeat dates whose copy was deleted: the series must not create them again. */
+/** Task categories the owner manages (Admin → Task Categories). `value` is stored on tasks and never changes. */
+export const taskCategories = sqliteTable("task_categories", {
+  value: text("value").primaryKey(),
+  label: text("label").notNull(),
+  srno: integer("srno").notNull().default(0),
+  hidden: integer("hidden").notNull().default(0),
+});
+
 export const taskRepeatSkips = sqliteTable("task_repeat_skips", {
   seriesId: integer("series_id").notNull(),
   startDate: text("start_date").notNull(),

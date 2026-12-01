@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import { TaskForm, type TaskFormInitial } from "../task-form";
 import { announceNewTask } from "@/lib/task-actions";
 import {
-  TASK_CATEGORIES,
+  loadTaskCategories,
   TASK_PRIORITIES,
   ensureTaskTables,
   nextTaskNo,
@@ -31,6 +31,7 @@ export default async function AssignTaskPage({ searchParams }: { searchParams: P
   await ensureTaskTables();
 
   const editId = params.id && /^\d+$/.test(params.id) ? parseInt(params.id, 10) : null;
+  const cats = await loadTaskCategories();
   const [task] = editId ? await db.select().from(schema.tasks).where(eq(schema.tasks.id, editId)) : [];
   if (editId && !task) notFound();
   if (editId && !isTaskAdmin(me.roleName)) redirect(`/tasks/${editId}`);
@@ -52,7 +53,7 @@ export default async function AssignTaskPage({ searchParams }: { searchParams: P
 
     const title = s("title");
     if (!title) redirect(`${back}${isEdit ? "&" : "?"}error=title`);
-    const category = TASK_CATEGORIES.some((c) => c.value === s("category")) ? s("category") : "GENERAL";
+    const category = (await loadTaskCategories()).some((c) => c.value === s("category")) ? s("category") : "GENERAL";
     const priority = TASK_PRIORITIES.some((p) => p.value === s("priority")) ? s("priority") : "NORMAL";
     const startDate = isIso(s("start_date")) ? s("start_date") : null;
     const startTime = /^\d{2}:\d{2}$/.test(s("start_time")) ? s("start_time") : null;
@@ -217,7 +218,7 @@ export default async function AssignTaskPage({ searchParams }: { searchParams: P
             <TaskForm
               initial={initial}
               users={users}
-              categories={TASK_CATEGORIES}
+              categories={cats.filter((c) => !c.hidden || c.value === task?.category)}
               priorities={TASK_PRIORITIES}
               looms={looms}
               isEdit={!!task}

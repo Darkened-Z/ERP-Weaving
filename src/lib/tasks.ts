@@ -3,7 +3,8 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { today, toKarachiDate } from "@/lib/time";
 import { occurrences, parseMonthDates, parseWeekdays, type RepeatRule, type RepeatUnit } from "@/lib/task-schedule";
 
-export const TASK_CATEGORIES = [
+/** The categories a fresh database starts with; after that the owner edits them in Admin → Task Categories. */
+export const DEFAULT_TASK_CATEGORIES = [
   { value: "GENERAL", label: "General" },
   { value: "PRODUCTION", label: "Production" },
   { value: "LOOM_BREAKDOWN", label: "Loom Breakdown" },
@@ -35,7 +36,16 @@ export const FINISHED = ["DONE", "CLOSED"];
 
 const label = (list: { value: string; label: string }[], v: string | null | undefined) =>
   list.find((x) => x.value === v)?.label ?? v ?? "—";
-export const categoryLabel = (v: string | null | undefined) => label(TASK_CATEGORIES, v);
+export type TaskCategory = { value: string; label: string; hidden: boolean };
+
+/** Owner-managed categories in their set order. Hidden ones stay for old tasks and filters but are not offered for new tasks. */
+export async function loadTaskCategories(): Promise<TaskCategory[]> {
+  await ensureTaskTables();
+  const rows = await db.select().from(schema.taskCategories).orderBy(schema.taskCategories.srno, schema.taskCategories.label);
+  return rows.map((r) => ({ value: r.value, label: r.label, hidden: !!r.hidden }));
+}
+
+export const categoryLabel = (v: string | null | undefined, list: { value: string; label: string }[]) => label(list, v);
 export const priorityLabel = (v: string | null | undefined) => label(TASK_PRIORITIES, v);
 export const statusLabel = (v: string | null | undefined) => label(TASK_STATUSES, v);
 export const priorityRank = (v: string | null | undefined) => TASK_PRIORITIES.find((p) => p.value === v)?.rank ?? 5;
@@ -100,8 +110,17 @@ export function ensureTaskTables(): Promise<void> {
       `CREATE TABLE IF NOT EXISTS user_contacts (
         user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         phone TEXT, email TEXT)`,
+      `CREATE TABLE IF NOT EXISTS task_categories (
+        value TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        srno INTEGER NOT NULL DEFAULT 0,
+        hidden INTEGER NOT NULL DEFAULT 0)`,
     ];
     for (const s of ddl) await db.run(sql.raw(s));
+    const [{ n }] = await db.select({ n: sql<number>`count(*)` }).from(schema.taskCategories);
+    if (!Number(n)) {
+      await db.insert(schema.taskCategories).values(DEFAULT_TASK_CATEGORIES.map((c, i) => ({ ...c, srno: i + 1 }))).onConflictDoNothing();
+    }
     await importTickets();
   })().catch((e) => {
     ready = null;
@@ -124,7 +143,7 @@ async function importTickets() {
         taskNo,
         title: t.title,
         description: t.description,
-        category: TASK_CATEGORIES.some((c) => c.value === t.type) ? t.type : "OTHER",
+        category: DEFAULT_TASK_CATEGORIES.some((c) => c.value === t.type) ? t.type : "OTHER",
         priority: TICKET_PRIORITY[t.priority] ?? "NORMAL",
         status: TICKET_STATUS[t.status] ?? t.status,
         creatorUserId: t.reporterUserId,
