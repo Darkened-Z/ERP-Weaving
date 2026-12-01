@@ -31,7 +31,7 @@ export const dynamic = "force-dynamic";
 const ERROR_MESSAGES: Record<string, string> = {
   code_exists: "Voucher number already exists. Try again.",
   qty_required: "Enter Bags or Qty (Lbs) greater than zero.",
-  linked: "Cannot delete: this receipt is linked to a Yarn Sale Voucher. Unlink it first.",
+  linked: "Cannot delete: this receipt is linked to a Yarn Sale / Purchase Voucher. Unlink it first.",
   period_locked: "Period is locked. Cannot save for this date.",
   admin_only: "Only ADMIN can delete vouchers.",
   no_password: "Password is required to save.",
@@ -190,48 +190,60 @@ export default async function YarnReceiptPage({
   const fmtN = (n: number | null | undefined, d = 0) =>
     n == null ? "" : (Math.round(n * 10 ** d) / 10 ** d).toLocaleString("en-US");
 
-  // A receipt is LINKED to the external Yarn Sale Voucher it came against (owner
-  // 2026-11-09, like Dami → Pakki Parchi). Optional; value = the YSV voucher no,
-  // stored in the pur_cont_no column.
-  const saleVoucherRows0 = await db
-    .select({
-      id: schema.extYarnSalVoucher.id,
-      vNo: schema.extYarnSalVoucher.vNo,
-      vDate: schema.extYarnSalVoucher.vDate,
-      party: schema.extYarnSalVoucher.party,
-    })
-    .from(schema.extYarnSalVoucher)
-    .orderBy(desc(schema.extYarnSalVoucher.id));
-  const saleVoucherByNo = new Map(saleVoucherRows0.map((v) => [v.vNo, v]));
-  const svLineRows = saleVoucherRows0.length
-    ? await db
-        .select({
-          voucherId: schema.extYarnSalVoucherLine.voucherId,
-          count: schema.extYarnSalVoucherLine.count,
-          brand: schema.extYarnSalVoucherLine.brand,
-          bag: schema.extYarnSalVoucherLine.bag,
-          lbs: schema.extYarnSalVoucherLine.lbs,
-          rate: schema.extYarnSalVoucherLine.rate,
-        })
-        .from(schema.extYarnSalVoucherLine)
-        .where(inArray(schema.extYarnSalVoucherLine.voucherId, saleVoucherRows0.map((v) => v.id)))
-    : [];
-  const saleVoucherInfo = new Map<
-    number,
-    { count: string; brand: string; bags: number; lbs: number; rate: number | null }
-  >();
-  for (const l of svLineRows) {
-    const agg = saleVoucherInfo.get(l.voucherId) ?? { count: "", brand: "", bags: 0, lbs: 0, rate: null };
-    if (!agg.count && l.count) agg.count = l.count;
-    if (!agg.brand && l.brand) agg.brand = l.brand;
-    if (agg.rate == null && l.rate != null) agg.rate = l.rate;
-    agg.bags += l.bag ?? 0;
-    agg.lbs += l.lbs ?? 0;
-    saleVoucherInfo.set(l.voucherId, agg);
-  }
+  // A receipt is LINKED to the external yarn voucher it came against (owner
+  // 2026-11-09, like Dami → Pakki Parchi) — a Yarn Sale Voucher, or since
+  // 2026-12-01 a Yarn Purchase Voucher. Optional; value = the YSV/YPV voucher
+  // no, stored in the pur_cont_no column.
+  type LinkVoucher = { id: number; vNo: string; vDate: string | null; party: string | null; kind: "YSV" | "YPV"; href: string };
+  type LinkInfo = { count: string; brand: string; bags: number; lbs: number; rate: number | null };
+  const [svHeads, pvHeads] = await Promise.all([
+    db
+      .select({ id: schema.extYarnSalVoucher.id, vNo: schema.extYarnSalVoucher.vNo, vDate: schema.extYarnSalVoucher.vDate, party: schema.extYarnSalVoucher.party })
+      .from(schema.extYarnSalVoucher)
+      .orderBy(desc(schema.extYarnSalVoucher.id)),
+    db
+      .select({ id: schema.extYarnPurVoucher.id, vNo: schema.extYarnPurVoucher.vNo, vDate: schema.extYarnPurVoucher.vDate, party: schema.extYarnPurVoucher.party })
+      .from(schema.extYarnPurVoucher)
+      .orderBy(desc(schema.extYarnPurVoucher.id)),
+  ]);
+  const [svLines, pvLines] = await Promise.all([
+    svHeads.length
+      ? db
+          .select({ voucherId: schema.extYarnSalVoucherLine.voucherId, count: schema.extYarnSalVoucherLine.count, brand: schema.extYarnSalVoucherLine.brand, bag: schema.extYarnSalVoucherLine.bag, lbs: schema.extYarnSalVoucherLine.lbs, rate: schema.extYarnSalVoucherLine.rate })
+          .from(schema.extYarnSalVoucherLine)
+          .where(inArray(schema.extYarnSalVoucherLine.voucherId, svHeads.map((v) => v.id)))
+      : [],
+    pvHeads.length
+      ? db
+          .select({ voucherId: schema.extYarnPurVoucherLine.voucherId, count: schema.extYarnPurVoucherLine.count, brand: schema.extYarnPurVoucherLine.brand, bag: schema.extYarnPurVoucherLine.bag, lbs: schema.extYarnPurVoucherLine.lbs, rate: schema.extYarnPurVoucherLine.rate })
+          .from(schema.extYarnPurVoucherLine)
+          .where(inArray(schema.extYarnPurVoucherLine.voucherId, pvHeads.map((v) => v.id)))
+      : [],
+  ]);
+  const aggregate = (lines: { voucherId: number; count: string | null; brand: string | null; bag: number | null; lbs: number | null; rate: number | null }[]) => {
+    const m = new Map<number, LinkInfo>();
+    for (const l of lines) {
+      const agg = m.get(l.voucherId) ?? { count: "", brand: "", bags: 0, lbs: 0, rate: null };
+      if (!agg.count && l.count) agg.count = l.count;
+      if (!agg.brand && l.brand) agg.brand = l.brand;
+      if (agg.rate == null && l.rate != null) agg.rate = l.rate;
+      agg.bags += l.bag ?? 0;
+      agg.lbs += l.lbs ?? 0;
+      m.set(l.voucherId, agg);
+    }
+    return m;
+  };
+  const svInfo = aggregate(svLines);
+  const pvInfo = aggregate(pvLines);
+  const linkVouchers: (LinkVoucher & { info?: LinkInfo })[] = [
+    ...svHeads.map((v) => ({ ...v, kind: "YSV" as const, href: `/external/yarn/sale?id=${v.id}`, info: svInfo.get(v.id) })),
+    ...pvHeads.map((v) => ({ ...v, kind: "YPV" as const, href: `/external/yarn/purchase?id=${v.id}`, info: pvInfo.get(v.id) })),
+  ];
+  const saleVoucherByNo = new Map(linkVouchers.map((v) => [v.vNo, v]));
 
   const saleVoucherColumns = [
     { key: "vno", label: "V.No", width: 92 },
+    { key: "type", label: "Type", width: 54 },
     { key: "party", label: "Party" },
     { key: "count", label: "Quality", width: 150 },
     { key: "bags", label: "Bags", width: 70, align: "right" as const },
@@ -239,14 +251,15 @@ export default async function YarnReceiptPage({
     { key: "rate", label: "Rate", width: 70, align: "right" as const },
     { key: "date", label: "Date", width: 86 },
   ];
-  const saleVoucherRows = saleVoucherRows0.map((v) => {
-    const info = saleVoucherInfo.get(v.id);
+  const saleVoucherRows = linkVouchers.map((v) => {
+    const info = v.info;
     return {
       value: v.vNo,
       code: v.vNo,
       description: v.party ? `${v.vNo} · ${v.party}` : v.vNo,
       cells: {
         vno: v.vNo,
+        type: v.kind === "YSV" ? "Sale" : "Purchase",
         party: v.party ?? "",
         count: yarnQuality(info?.count),
         bags: fmtN(info?.bags ?? null, 2),
@@ -292,8 +305,8 @@ export default async function YarnReceiptPage({
   // Picking a sale voucher fills only INFO fields (count + brand) — rates and the
   // party stay untouched (owner: the attachment is for reference).
   const saleVoucherMap: Record<string, Record<string, string | number>> = {};
-  for (const v of saleVoucherRows0) {
-    const info = saleVoucherInfo.get(v.id);
+  for (const v of linkVouchers) {
+    const info = v.info;
     if (!info) continue;
     saleVoucherMap[v.vNo] = {
       countCode: info.count ?? "",
@@ -504,7 +517,7 @@ export default async function YarnReceiptPage({
 
   const linkedCount = list.filter((r) => r.purContNo).length;
   const linkedSv = editing?.purContNo ? saleVoucherByNo.get(editing.purContNo) : undefined;
-  const linkedSvInfo = linkedSv ? saleVoucherInfo.get(linkedSv.id) : undefined;
+  const linkedSvInfo = linkedSv?.info;
   const showForm = !!editing || isAdding;
   const lvDisplay = editing?.lvNo ?? lastLvNo ?? "";
   const doDateDefault = editing?.doDate ?? (isAdding ? today() : "");
@@ -551,7 +564,7 @@ export default async function YarnReceiptPage({
               { key: "qtyLbs", label: "Qty Lbs" },
               { key: "ratePerLbs", label: "Rate/Lbs" },
               { key: "amount", label: "Amount" },
-              { key: "purContNo", label: "Sale Voucher" },
+              { key: "purContNo", label: "Linked Voucher" },
               { key: "convContNo", label: "Conv Cont No" },
             ]}
             filename="yarn-receipt"
@@ -562,7 +575,7 @@ export default async function YarnReceiptPage({
         <div className="grid grid-cols-3 gap-px bg-black border border-black mb-3 no-print">
           <div className="bg-white p-3"><div className="mono text-xl font-bold">{list.length}</div><div className="stat-label">Total Receipts</div></div>
           <div className="bg-white p-3"><div className="mono text-xl font-bold text-red-600">{list.length - linkedCount}</div><div className="stat-label text-red-600 font-semibold">Unlinked</div></div>
-          <div className="bg-white p-3"><div className="mono text-xl font-bold text-green-600">{linkedCount}</div><div className="stat-label text-green-600 font-semibold">Linked to Sale Voucher</div></div>
+          <div className="bg-white p-3"><div className="mono text-xl font-bold text-green-600">{linkedCount}</div><div className="stat-label text-green-600 font-semibold">Linked to Voucher</div></div>
         </div>
 
         {params.error && ERROR_MESSAGES[params.error] && (
@@ -608,7 +621,7 @@ export default async function YarnReceiptPage({
                   type="button"
                   className="btn btn-outline btn-sm"
                   disabled
-                  title="Cannot delete: this receipt is linked to a Yarn Sale Voucher. Unlink it first."
+                  title="Cannot delete: this receipt is linked to a Yarn Sale / Purchase Voucher. Unlink it first."
                   style={{ opacity: 0.5, cursor: "not-allowed" }}
                 >
                   Delete
@@ -850,24 +863,24 @@ export default async function YarnReceiptPage({
 
                 <div className="lg:col-span-4 space-y-3">
                   <div className="p-3 border border-[var(--accent)] bg-[#eff6ff]">
-                    <label className="label block mb-1 text-[var(--accent)] font-semibold">Link to Yarn Sale Voucher (F9)</label>
+                    <label className="label block mb-1 text-[var(--accent)] font-semibold">Link to Yarn Sale / Purchase Voucher (F9)</label>
                     <FindingPicker
                       name="purContNo"
                       defaultValue={editing?.purContNo ?? ""}
                       rows={saleVoucherRows}
                       columns={saleVoucherColumns}
-                      title="YARN SALE VOUCHER LIST (EXTERNAL)"
-                      placeholder="— No link (pick a sale voucher) —"
+                      title="YARN SALE + PURCHASE VOUCHER LIST (EXTERNAL)"
+                      placeholder="— No link (pick a YSV or YPV) —"
                     />
                     <div className="text-[10px] text-[var(--muted)] mt-1">
-                      The external Yarn Sale Voucher this yarn was received against. Picking one fills Count and Brand; clear it (✕) to unlink.
+                      The external Yarn Sale (YSV) or Yarn Purchase (YPV) voucher this yarn was received against. Picking one fills Count and Brand; clear it (✕) to unlink.
                     </div>
                   </div>
 
                   {editing && (linkedSv ? (
                     <div className="p-3 bg-green-50 border border-green-300 text-[12px]">
-                      <div className="text-green-700 font-bold text-[11px] uppercase tracking-wide mb-2">Linked to Yarn Sale Voucher</div>
-                      <a href={`/external/yarn/sale?id=${linkedSv.id}`} target="_blank" rel="noreferrer" className="mono font-bold underline text-[14px]">{linkedSv.vNo}</a>
+                      <div className="text-green-700 font-bold text-[11px] uppercase tracking-wide mb-2">Linked to Yarn {linkedSv.kind === "YSV" ? "Sale" : "Purchase"} Voucher</div>
+                      <a href={linkedSv.href} target="_blank" rel="noreferrer" className="mono font-bold underline text-[14px]">{linkedSv.vNo}</a>
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1 mt-2">
                         <div><span className="text-[var(--muted)]">Date: </span><b className="mono">{linkedSv.vDate ?? "—"}</b></div>
                         <div><span className="text-[var(--muted)]">Quality: </span><b className="mono">{linkedSvInfo?.count ? yarnQuality(linkedSvInfo.count) : "—"}</b></div>
@@ -880,11 +893,11 @@ export default async function YarnReceiptPage({
                     </div>
                   ) : editing.purContNo ? (
                     <div className="p-2 bg-amber-50 border border-amber-300 text-[11px] text-amber-700">
-                      Linked to {editing.purContNo}, but no yarn sale voucher with that number exists any more.
+                      Linked to {editing.purContNo}, but no yarn sale or purchase voucher with that number exists any more.
                     </div>
                   ) : (
                     <div className="p-2 bg-amber-50 border border-amber-300 text-[11px] text-amber-700">
-                      Not linked to any Yarn Sale Voucher — pick one above and save.
+                      Not linked to any Yarn Sale / Purchase Voucher — pick one above and save.
                     </div>
                   ))}
                 </div>
@@ -936,7 +949,7 @@ export default async function YarnReceiptPage({
                           <a href={href} className="no-underline" style={style}>{r.vNo}</a>
                           {r.purContNo ? (
                             saleVoucherByNo.get(r.purContNo) ? (
-                              <a href={`/external/yarn/sale?id=${saleVoucherByNo.get(r.purContNo)!.id}`} target="_blank" rel="noreferrer" title="Open the linked Yarn Sale Voucher" className="text-[10px] px-1 bg-green-100 text-green-700 rounded border border-green-300 tracking-wider underline no-print">{r.purContNo}</a>
+                              <a href={saleVoucherByNo.get(r.purContNo)!.href} target="_blank" rel="noreferrer" title="Open the linked yarn voucher" className="text-[10px] px-1 bg-green-100 text-green-700 rounded border border-green-300 tracking-wider underline no-print">{r.purContNo}</a>
                             ) : (
                               <span className="text-[10px] px-1 bg-green-100 text-green-700 rounded border border-green-300 tracking-wider no-print">{r.purContNo}</span>
                             )
