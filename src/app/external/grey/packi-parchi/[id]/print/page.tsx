@@ -45,6 +45,13 @@ export default async function PackiParchiPrint({
         .where(eq(schema.chartOfAccounts.description, parchi.purchaseParty)).limit(1))[0] ?? null
     : null;
 
+  // Days live on the grey sale contract, not the parchi (owner 2026-12-04).
+  const saleCont = parchi.convContNoSale
+    ? (await db.select({ days: schema.extGreySalContract.days })
+        .from(schema.extGreySalContract)
+        .where(eq(schema.extGreySalContract.contractNo, parchi.convContNoSale)).limit(1))[0] ?? null
+    : null;
+
   const meter = parchi.meterNet ?? parchi.meterRe ?? 0;
   const greyRate = parchi.greyRate ?? 0;
   // Same purchase ladder the parchi saves with. wkcBrk is the kaat RATE code
@@ -103,6 +110,8 @@ export default async function PackiParchiPrint({
             <div className="grid grid-cols-2 gap-y-1">
               {parchi.convContNo ? (<><div className="font-bold uppercase text-[9px]">Conv Cont</div><div>{parchi.convContNo}</div></>) : null}
               {parchi.saleParty ? (<><div className="font-bold uppercase text-[9px]">Sale Party</div><div>{parchi.saleParty}</div></>) : null}
+              {parchi.convContNoSale ? (<><div className="font-bold uppercase text-[9px]">Sale Cont</div><div>{parchi.convContNoSale}</div></>) : null}
+              {saleCont?.days != null ? (<><div className="font-bold uppercase text-[9px]">Days</div><div>{saleCont.days}</div></>) : null}
               {parchi.type ? (<><div className="font-bold uppercase text-[9px]">Type</div><div>{parchi.type}</div></>) : null}
               {parchi.termSal ? (<><div className="font-bold uppercase text-[9px]">Term</div><div>{parchi.termSal}{parchi.dueDate ? ` — Due ${parchi.dueDate}` : ""}</div></>) : null}
               {parchi.ppDate ? (<><div className="font-bold uppercase text-[9px]">PP Date</div><div>{parchi.ppDate}</div></>) : null}
