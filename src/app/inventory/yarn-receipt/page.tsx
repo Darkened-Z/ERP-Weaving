@@ -616,6 +616,9 @@ export default async function YarnReceiptPage({
               <a href="/inventory/yarn-receipt?adding=1" className="btn btn-outline btn-sm">New</a>
               <button type="submit" form="iyr-save-form" className="btn btn-sm">Save</button>
               <PrintButton label="Print" />
+              {editing && (
+                <a href={`/inventory/yarn-receipt/${editing.id}/print`} target="_blank" rel="noreferrer" className="btn btn-outline btn-sm">Gate Pass</a>
+              )}
               {editing?.purContNo ? (
                 <button
                   type="button"
