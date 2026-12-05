@@ -3,7 +3,8 @@ import { and, asc, desc, eq, gte, inArray, lt, lte, notInArray, or, sql } from "
 import { SECTIONS, canAccess } from "@/lib/nav";
 import { escLike, fmtMoney } from "@/lib/form";
 import { FINISHED, ensureTaskTables, isOverdue, isTaskAdmin, statusLabel, visibleTaskIds } from "@/lib/tasks";
-import { parse, type Intent } from "@/lib/muse/parse";
+import { parseWithFixes, type Intent } from "@/lib/muse/parse";
+import { isSlip, nameFit, nameWords } from "@/lib/muse/fuzzy";
 import type { Session } from "@/lib/session-token";
 
 /**
@@ -60,7 +61,7 @@ export const HELP: MuseBlock[] = [
       ["open trial balance", "Find any page"],
     ],
   },
-  text("Roman Urdu works too: “noor ka baqaya”, “paidawar kal”, “mere kaam”."),
+  text("Roman Urdu works too: “noor ka baqaya”, “paidawar kal”, “mere kaam”. Small typos are fine — I say how I read them."),
 ];
 
 /* ---------------- accounts ---------------- */
@@ -93,11 +94,30 @@ async function balancesOf(codes: string[], before?: string) {
   return new Map(rows.map((r) => [r.code, Math.round(Number(r.bal) * 100) / 100]));
 }
 
+/**
+ * Nothing matched the name as typed: look for close spellings ("nur" → NOOR,
+ * "sunrse" → SUNRISE) and offer them as buttons, or say so.
+ */
+async function noAccount(party: string, redo: (code: string) => string): Promise<MuseBlock[]> {
+  const c = schema.chartOfAccounts;
+  const all = await db.select({ code: c.code, name: c.description }).from(c).where(gte(c.level, 4));
+  const near = all
+    .map((a) => ({ ...a, fit: nameFit(party, a.name ?? "") }))
+    .filter((a) => a.fit > 0)
+    .sort((a, b) => b.fit - a.fit || (a.name ?? "").localeCompare(b.name ?? ""))
+    .slice(0, 6);
+  if (!near.length) return [text(`No account matches “${party}”. Check the spelling, or type part of the name or the account code.`)];
+  return [
+    text(`No account is called “${party}”. Did you mean:`),
+    { t: "choices", items: near.map((a) => ({ label: `${a.name} (${a.code})`, ask: redo(a.code) })) },
+  ];
+}
+
 /** One account for the name typed, or a reply explaining why not. */
 async function oneAccount(party: string, redo: (code: string) => string): Promise<{ code: string; name: string } | MuseBlock[]> {
   if (!party) return [text("Which party? e.g. “balance noor”.")];
   const hits = await findAccounts(party);
-  if (!hits.length) return [text(`No account matches “${party}”.`)];
+  if (!hits.length) return noAccount(party, redo);
   const exact = hits.filter((h) => (h.name ?? "").toLowerCase() === party.toLowerCase() || h.code === party);
   if (exact.length === 1) return { code: exact[0].code, name: exact[0].name ?? exact[0].code };
   if (hits.length === 1) return { code: hits[0].code, name: hits[0].name ?? hits[0].code };
@@ -110,7 +130,7 @@ async function oneAccount(party: string, redo: (code: string) => string): Promis
 async function balance(party: string): Promise<MuseBlock[]> {
   if (!party) return [text("Which party? e.g. “balance noor”.")];
   const hits = await findAccounts(party);
-  if (!hits.length) return [text(`No account matches “${party}”.`)];
+  if (!hits.length) return noAccount(party, (code) => `balance ${code}`);
   const bal = await balancesOf(hits.map((h) => h.code));
   const shown = hits.slice(0, 8);
   return [
@@ -263,8 +283,18 @@ async function taskCreate(s: Session, i: Extract<Intent, { kind: "task_create" }
     const hits = users.filter((u) => u.login.toLowerCase() === q || u.name.toLowerCase() === q);
     const loose = hits.length ? hits : users.filter((u) => u.name.toLowerCase().split(/\s+/).includes(q) || u.name.toLowerCase().includes(q));
     if (loose.length !== 1) {
-      const who = loose.length ? loose.map((u) => u.name).join(", ") : users.map((u) => u.name).slice(0, 20).join(", ");
-      return [text(loose.length ? `“${n}” could be: ${who}. Type the full name.` : `No user called “${n}”. Users: ${who}.`)];
+      // Not found as typed: offer close spellings ("abas" → Abbas) as ready-made retries.
+      const near = loose.length ? loose : users.filter((u) => nameFit(n, u.name) > 0 || isSlip(q, u.login.toLowerCase()));
+      if (near.length && near.length <= 6) {
+        const retry = (name: string) =>
+          `assign ${i.names.map((x) => (x === n ? name : x)).join(", ")}: ${i.title}${i.date ? ` ${i.date}` : ""}${i.priority === "NORMAL" ? "" : ` ${i.priority.toLowerCase()}`}`;
+        return [
+          text(loose.length ? `“${n}” could be more than one person — which one?` : `No user called “${n}”. Did you mean:`),
+          { t: "choices", items: near.map((u) => ({ label: u.name, ask: retry(u.name) })) },
+        ];
+      }
+      const who = users.map((u) => u.name).slice(0, 20).join(", ");
+      return [text(loose.length ? `“${n}” matches too many people. Type the full name.` : `No user called “${n}”. Users: ${who}.`)];
     }
     if (!picked.some((p) => p.id === loose[0].id)) picked.push({ id: loose[0].id, name: loose[0].name });
   }
@@ -334,14 +364,16 @@ const ITEMS: Item[] = SECTIONS.flatMap((sec) => [
   ...((sec as { subsections?: { items: Item[] }[] }).subsections ?? []).flatMap((sub) => sub.items),
 ]);
 
-export function searchMenu(s: Session, q: string): Item[] {
+/** Menu pages the user may open, best match first. `every`: each typed word must fit the page name. */
+export function searchMenu(s: Session, q: string, every = false): Item[] {
   const words = q.toLowerCase().split(/\s+/).filter((w) => w.length > 1);
   if (!words.length) return [];
   return ITEMS.filter((it) => canAccess(s, it.href.split("?")[0]))
     .map((it) => {
       const l = it.label.toLowerCase();
-      const score = words.reduce((a, w) => a + (l.split(/[^a-z0-9]+/).includes(w) ? 3 : l.includes(w) ? 1 : 0), 0);
-      return { it, score };
+      const lw = nameWords(l);
+      const fits = words.map((w) => (lw.includes(w) ? 3 : l.includes(w) ? 1 : lw.some((x) => isSlip(w, x)) ? 2 : 0));
+      return { it, score: every && fits.includes(0) ? 0 : fits.reduce((a: number, b) => a + b, 0) };
     })
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || a.it.label.length - b.it.label.length)
@@ -352,7 +384,19 @@ export function searchMenu(s: Session, q: string): Item[] {
 /* ---------------- entry ---------------- */
 
 export async function answer(s: Session, input: string, today: string): Promise<MuseBlock[]> {
-  const i = parse(input, today);
+  const { intent, fixes, asTyped } = parseWithFixes(input, today);
+  const blocks = await reply(s, intent, input, today);
+  // The corrected command found nothing, but a page fits every word typed: "trial blance" is the Trial Balance page.
+  if (asTyped && ["balance", "ledger", "draft"].includes(intent.kind) && !blocks.some((b) => b.t !== "text" && b.t !== "choices")) {
+    const pages = searchMenu(s, asTyped.query, true);
+    if (pages.length) return [text(pages.length === 1 ? "Here it is:" : "Did you mean:"), { t: "links", links: pages.map((h) => ({ label: h.label, href: h.href })) }];
+  }
+  // Say how a typo was read, so a wrong guess is easy to spot.
+  if (!fixes.length || intent.kind === "help") return blocks;
+  return [text(`Reading ${fixes.map(([a, b]) => `“${a}” as “${b}”`).join(", ")}.`), ...blocks];
+}
+
+async function reply(s: Session, i: Intent, input: string, today: string): Promise<MuseBlock[]> {
   switch (i.kind) {
     case "help":
       return HELP;
@@ -378,6 +422,8 @@ export async function answer(s: Session, input: string, today: string): Promise<
     case "open": {
       const hits = searchMenu(s, i.query);
       if (hits.length) return [text(hits.length === 1 ? "Here it is:" : "Did you mean:"), { t: "links", links: hits.map((h) => ({ label: h.label, href: h.href })) }];
+      // Just a name ("noor"): show that party's balance, if the user may see the ledger.
+      if (canAccess(s, HREF.ledger) && (await findAccounts(i.query)).length) return balance(i.query);
       return [text(`I didn't understand “${input.slice(0, 80)}”. Type “help” to see what I can do.`)];
     }
   }

@@ -3,7 +3,11 @@
  * service: keywords (English + Roman Urdu), a date range and a few patterns.
  * Pure — no database — so every phrase it understands is covered by
  * tests/muse-parse.test.mts. A line it cannot place falls back to a menu search.
+ * Typos: slips in date words are always fixed; slips in command words are only
+ * tried when the line made no sense as typed, so a correct line never changes.
  */
+
+import { fixCommandWords, fixDateWords, type Fix } from "@/lib/muse/fuzzy";
 
 export type Range = { from: string; to: string; label: string };
 
@@ -110,7 +114,22 @@ const STATUS_WORDS: [RegExp, "OPEN" | "IN_PROGRESS" | "BLOCKED" | "DONE" | "CLOS
 
 const VTYPES = "cr|cp|br|bp|jv|ypv|ysv|gdn|gdp|gpv|adv|dp|ext|kb";
 
+/** The command, plus any words Muse read differently from how they were typed. */
+export function parseWithFixes(input: string, today: string): { intent: Intent; fixes: Fix[]; asTyped?: Extract<Intent, { kind: "open" }> } {
+  const d = fixDateWords(input);
+  const first = parseExact(d.text, today);
+  if (first.kind !== "open") return { intent: first, fixes: d.fixes };
+  const c = fixCommandWords(d.text);
+  if (!c.fixes.length) return { intent: first, fixes: d.fixes };
+  // `asTyped` lets the caller prefer a page whose name fits the line as typed ("trial blance").
+  return { intent: parseExact(c.text, today), fixes: [...d.fixes, ...c.fixes], asTyped: first };
+}
+
 export function parse(input: string, today: string): Intent {
+  return parseWithFixes(input, today).intent;
+}
+
+function parseExact(input: string, today: string): Intent {
   const raw = input.replace(/\s+/g, " ").trim().slice(0, 500);
   const text = raw.toLowerCase();
   if (!text || /^(?:help|madad|\?|hi|hello|salam|assalam.*|aoa|what can you do.*|commands?)$/.test(text)) return { kind: "help" };

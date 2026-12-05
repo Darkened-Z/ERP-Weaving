@@ -85,3 +85,15 @@ test("unknown text falls back to the menu or help", async () => {
   assert.match(flat(await answer(admin, "open cash book", T)), /cash-book/);
   assert.match(flat(await answer(admin, "zzqq", T)), /help/);
 });
+
+test("typos: misspelt names get 'did you mean' buttons, pages still win", async () => {
+  const nur = await answer(admin, "nur ka baqaya", T);
+  const c = nur.find((x) => x.t === "choices") as { items: { ask: string }[] } | undefined;
+  assert.ok(c, flat(nur));
+  assert.equal(c.items[0].ask, "balance 1.01.01.01.0002");
+  assert.match(flat(await answer(admin, "balnce noor", T)), /Reading “balnce” as “balance”.*NOOR CONVERSION/);
+  assert.match(flat(await answer(admin, "trial blance", T)), /trial-balance|Trial Balance/);
+  assert.match(flat(await answer(admin, "noor", T)), /NOOR CONVERSION/);
+  assert.match(flat(await answer(admin, "assign demo admn: check loom 5", T)), /Did you mean.*assign Demo Admin: check loom 5/);
+  assert.match(flat(await answer(clerk, "balnce noor", T)), /don't have access/);
+});
