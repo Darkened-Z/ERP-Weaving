@@ -6,6 +6,7 @@ import { CommandPalette, CommandPaletteTrigger } from "./command-palette";
 import { FormKeyboard } from "./form-keyboard";
 import { FormPersist } from "./form-persist";
 import { BRAND } from "@/lib/brand";
+import { MuseChat } from "./muse-chat";
 
 type NavItem = { href: string; label: string; key: string; bg?: string };
 type SubSection = { label: string; items: NavItem[]; itemBg?: string };
@@ -18,6 +19,7 @@ export function ShellLayout({
   sessionName,
   sessionRole,
   logoutAction,
+  muse = false,
 }: {
   children: React.ReactNode;
   sections: Section[];
@@ -25,6 +27,8 @@ export function ShellLayout({
   sessionName: string;
   sessionRole: string;
   logoutAction: () => Promise<void>;
+  /** Show the floating Muse assistant (demo only, user has the Muse module). */
+  muse?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -102,6 +106,7 @@ export function ShellLayout({
       <CommandPalette sections={sections} />
       <FormKeyboard />
       <FormPersist />
+      {muse && active !== "muse" && <MuseChat />}
     </div>
   );
 }

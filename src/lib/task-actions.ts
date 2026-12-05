@@ -1,6 +1,6 @@
 import { db, schema } from "@/db";
 import { and, eq } from "drizzle-orm";
-import { FINISHED, TASK_STATUSES, isTaskAdmin, statusLabel } from "@/lib/tasks";
+import { FINISHED, TASK_PRIORITIES, TASK_STATUSES, isTaskAdmin, loadTaskCategories, nextTaskNo, statusLabel } from "@/lib/tasks";
 import { pushToUsers } from "@/lib/task-push";
 
 /**
@@ -63,6 +63,54 @@ export async function addTaskComment(taskId: number, actor: Actor, body: string)
   const a = await audience(taskId, true);
   if (a) pushToUsers(a.users.filter((u) => u !== actor.userId), { title: `${a.taskNo} · comment`, body: `${actor.fullName}: ${text.slice(0, 140)}`, taskId });
   return "ok";
+}
+
+const isIso = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+/**
+ * A plain task (no repeats, photos or voice), assigned by an admin. Shared by
+ * the phone app and Muse so both validate and record a new task the same way.
+ */
+export async function createTask(actor: Actor, b: Record<string, unknown> | null): Promise<{ id: number } | { error: string; status: number }> {
+  if (!isTaskAdmin(actor.roleName)) return { error: "Only an admin can assign tasks", status: 403 };
+  const title = String(b?.title ?? "").trim().slice(0, 300);
+  if (!title) return { error: "Title is required", status: 400 };
+
+  const active = new Set((await db.select({ id: schema.users.id, status: schema.users.status, role: schema.users.roleName }).from(schema.users))
+    .filter((u) => u.status === "A" && u.role !== "superadmin").map((u) => u.id));
+  const ids = (v: unknown) => Array.from(new Set((Array.isArray(v) ? v : []).map(Number))).filter((n) => active.has(n));
+  const assignees = ids(b?.assignees);
+  if (!assignees.length) return { error: "Pick at least one user", status: 400 };
+  const loop = ids(b?.loop).filter((n) => !assignees.includes(n));
+  const checklist = (Array.isArray(b?.checklist) ? b.checklist : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 50);
+  const startDate = isIso(b?.startDate) ? b.startDate : null;
+  const startTime = typeof b?.startTime === "string" && /^\d{2}:\d{2}$/.test(b.startTime) ? b.startTime : null;
+  const remindBefore = Number(b?.remindMinutesBefore);
+  const now = new Date().toISOString();
+
+  const cats = await loadTaskCategories();
+  const taskId = await db.transaction(async (tx) => {
+    const [row] = await tx.insert(schema.tasks).values({
+      taskNo: await nextTaskNo(tx),
+      title,
+      description: String(b?.description ?? "").trim().slice(0, 4000) || null,
+      category: cats.some((c) => !c.hidden && c.value === b?.category) ? String(b!.category) : "GENERAL",
+      priority: TASK_PRIORITIES.some((p) => p.value === b?.priority) ? String(b!.priority) : "NORMAL",
+      status: "OPEN", creatorUserId: actor.userId, startDate, startTime, createdAt: now, updatedAt: now,
+    }).returning({ id: schema.tasks.id });
+    await tx.insert(schema.taskUsers).values([
+      ...assignees.map((userId) => ({ taskId: row.id, userId, role: "ASSIGNEE" })),
+      ...loop.map((userId) => ({ taskId: row.id, userId, role: "LOOP" })),
+    ]);
+    if (checklist.length) await tx.insert(schema.taskChecklist).values(checklist.map((text, i) => ({ taskId: row.id, srno: i + 1, text })));
+    if (startDate && b?.remindMinutesBefore != null && Number.isFinite(remindBefore) && remindBefore >= 0 && remindBefore <= 7 * 1440) {
+      await tx.insert(schema.taskReminders).values({ taskId: row.id, channel: "APP", amount: Math.floor(remindBefore), unit: "minutes", timing: "BEFORE" });
+    }
+    await tx.insert(schema.taskHistory).values({ taskId: row.id, actorUserId: actor.userId, action: "CREATED", toValue: "OPEN", createdAt: now });
+    return row.id;
+  });
+  await announceNewTask(taskId, actor);
+  return { id: taskId };
 }
 
 /** Tell the people on a new task. */

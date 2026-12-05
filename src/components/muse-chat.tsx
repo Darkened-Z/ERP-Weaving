@@ -1,0 +1,249 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { MuseBlock } from "@/lib/muse/answer";
+
+/**
+ * Muse, the ERP's own assistant (no AI, no outside service). A floating chat on
+ * every page, or the whole /muse page with `inline`. The conversation lives in
+ * this browser tab only (sessionStorage); the server keeps nothing.
+ */
+
+type Msg = { from: "me" | "muse"; text?: string; blocks?: MuseBlock[]; id: number };
+type CardState = { busy?: boolean; done?: { ok: boolean; message: string; href?: string } };
+
+const KEY = "muse-chat-v1";
+const STARTERS = ["help", "my tasks", "production yesterday", "yarn stock", "balance "];
+let seq = 0;
+
+export function MuseChat({ inline = false }: { inline?: boolean }) {
+  const [open, setOpen] = useState(inline);
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [cards, setCards] = useState<Record<string, CardState>>({});
+  const list = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as Msg[] | null;
+      if (saved?.length) {
+        setMsgs(saved);
+        seq = Math.max(...saved.map((m) => m.id)) + 1;
+      }
+    } catch { /* a broken copy is simply dropped */ }
+  }, []);
+  useEffect(() => {
+    try { sessionStorage.setItem(KEY, JSON.stringify(msgs.slice(-40))); } catch { /* storage full: keep chatting */ }
+    list.current?.scrollTo({ top: list.current.scrollHeight });
+  }, [msgs]);
+  useEffect(() => { if (open) box.current?.focus(); }, [open]);
+
+  async function send(text: string) {
+    const t = text.trim();
+    if (!t || busy) return;
+    setInput("");
+    setMsgs((m) => [...m, { from: "me", text: t, id: seq++ }]);
+    setBusy(true);
+    try {
+      const r = await fetch("/muse/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: t }) });
+      const j = (await r.json().catch(() => ({}))) as { blocks?: MuseBlock[]; error?: string };
+      setMsgs((m) => [...m, { from: "muse", id: seq++, blocks: j.blocks ?? [{ t: "text", text: j.error ?? "Something went wrong — try again." }] }]);
+    } catch {
+      setMsgs((m) => [...m, { from: "muse", id: seq++, blocks: [{ t: "text", text: "Couldn't reach the server. Check the connection and try again." }] }]);
+    } finally {
+      setBusy(false);
+      box.current?.focus();
+    }
+  }
+
+  async function confirm(key: string, body: Record<string, unknown>) {
+    setCards((c) => ({ ...c, [key]: { busy: true } }));
+    try {
+      const r = await fetch("/muse/task", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const j = (await r.json().catch(() => ({}))) as { ok?: boolean; message?: string; href?: string; error?: string };
+      setCards((c) => ({ ...c, [key]: { done: { ok: !!j.ok, message: j.message ?? j.error ?? "Failed.", href: j.href } } }));
+    } catch {
+      setCards((c) => ({ ...c, [key]: { done: { ok: false, message: "Couldn't reach the server." } } }));
+    }
+  }
+  const cancel = (key: string) => setCards((c) => ({ ...c, [key]: { done: { ok: false, message: "Cancelled — nothing was changed." } } }));
+
+  function renderBlock(b: MuseBlock, k: string) {
+    const card = cards[k];
+    const outcome = card?.done && (
+      <div className="mt-2 text-[12px]" style={{ color: card.done.ok ? "#15803d" : "var(--muted)" }}>
+        {card.done.ok ? "✓ " : ""}{card.done.message}{" "}
+        {card.done.href && <a href={card.done.href} className="underline">Open</a>}
+      </div>
+    );
+    const buttons = (body: Record<string, unknown>) =>
+      !card?.done && (
+        <div className="flex gap-2 mt-2">
+          <button type="button" className="btn btn-sm" disabled={card?.busy} onClick={() => confirm(k, body)}>{card?.busy ? "Saving…" : "Confirm"}</button>
+          <button type="button" className="btn btn-outline btn-sm" disabled={card?.busy} onClick={() => cancel(k)}>Cancel</button>
+        </div>
+      );
+
+    switch (b.t) {
+      case "text":
+        return <div className="whitespace-pre-wrap">{b.text}</div>;
+      case "table":
+        return (
+          <div className="overflow-x-auto my-1">
+            <table className="w-full text-[11.5px] border-collapse">
+              <thead>
+                <tr>{b.head.map((h, i) => <th key={i} className="text-left px-1.5 py-1 border-b border-[var(--border)] font-semibold" style={b.num?.includes(i) ? { textAlign: "right" } : undefined}>{h}</th>)}</tr>
+              </thead>
+              <tbody>
+                {b.rows.map((r, ri) => (
+                  <tr key={ri}>{r.map((c, ci) => <td key={ci} className="px-1.5 py-1 border-b border-[var(--border-light)] align-top" style={b.num?.includes(ci) ? { textAlign: "right", whiteSpace: "nowrap" } : undefined}>{c}</td>)}</tr>
+                ))}
+              </tbody>
+              {b.foot && (
+                <tfoot>
+                  <tr>{b.foot.map((c, ci) => <td key={ci} className="px-1.5 py-1 font-semibold" style={b.num?.includes(ci) ? { textAlign: "right", whiteSpace: "nowrap" } : undefined}>{c}</td>)}</tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        );
+      case "links":
+        return (
+          <div className="flex flex-wrap gap-1.5 mt-1">
+            {b.links.map((l, i) => <a key={i} href={l.href} className="btn btn-outline btn-sm" style={{ textTransform: "none" }}>{l.label} →</a>)}
+          </div>
+        );
+      case "choices":
+        return (
+          <div className="flex flex-col gap-1 mt-1">
+            {b.items.map((c, i) => <button key={i} type="button" className="text-left underline text-[12px] cursor-pointer" onClick={() => send(c.ask)}>{c.label}</button>)}
+          </div>
+        );
+      case "task_create":
+        return (
+          <div className="border border-[var(--border)] rounded p-2 mt-1 bg-[var(--bg)]">
+            <div className="text-[10px] uppercase tracking-[0.1em] text-[var(--muted)]">New task — confirm to assign</div>
+            <div className="font-semibold mt-0.5">{b.title}</div>
+            <div className="text-[12px] mt-0.5">To: {b.assignees.map((a) => a.name).join(", ")}</div>
+            <div className="text-[12px]">Date: {b.date ?? "none"} · Priority: {b.priority}</div>
+            {buttons({ action: "create", title: b.title, date: b.date, priority: b.priority, assignees: b.assignees.map((a) => a.id) })}
+            {outcome}
+          </div>
+        );
+      case "task_update":
+        return (
+          <div className="border border-[var(--border)] rounded p-2 mt-1 bg-[var(--bg)]">
+            <div className="text-[10px] uppercase tracking-[0.1em] text-[var(--muted)]">Update {b.taskNo} — confirm</div>
+            <div className="font-semibold mt-0.5">{b.title}</div>
+            {b.status && <div className="text-[12px]">Status → {b.status.replace("_", " ")}</div>}
+            {b.comment && <div className="text-[12px]">Comment: “{b.comment}”</div>}
+            {buttons({ action: "update", taskId: b.taskId, status: b.status, comment: b.comment })}
+            {outcome}
+          </div>
+        );
+      case "draft":
+        return (
+          <div className="border border-dashed border-[var(--border)] rounded p-2 mt-1">
+            <div className="text-[10px] uppercase tracking-[0.1em] text-[var(--muted)]">{b.vtype === "CP" ? "Cash payment" : "Cash receipt"} draft — not saved</div>
+            <table className="text-[12px] mt-1">
+              <tbody>
+                <tr><td className="pr-3 text-[var(--muted)]">Date</td><td>{b.date}</td></tr>
+                <tr><td className="pr-3 text-[var(--muted)]">{b.vtype === "CP" ? "Paid to" : "Received from"}</td><td>{b.accountName} <span className="text-[var(--muted)]">({b.account})</span></td></tr>
+                <tr><td className="pr-3 text-[var(--muted)]">Amount</td><td className="font-semibold">{b.amount.toLocaleString("en-PK", { minimumFractionDigits: 2 })}</td></tr>
+                {b.narration && <tr><td className="pr-3 text-[var(--muted)]">Narration</td><td>{b.narration}</td></tr>}
+              </tbody>
+            </table>
+            <div className="text-[11px] text-[var(--muted)] mt-1">Muse never saves vouchers. Enter it on the form, check it, and save it yourself.</div>
+            <div className="flex gap-2 mt-2">
+              <a href={b.href} className="btn btn-sm" style={{ textTransform: "none" }}>Open {b.vtype} form →</a>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => navigator.clipboard?.writeText(`${b.accountName} (${b.account})\t${b.amount}\t${b.narration}`)}>Copy</button>
+            </div>
+          </div>
+        );
+    }
+  }
+
+  const panel = (
+    <div
+      role="dialog"
+      aria-label="Muse assistant"
+      className={`no-print bg-white flex flex-col ${inline ? "border border-[var(--border)] h-[70vh]" : "fixed z-[60] shadow-2xl border border-[var(--border)] rounded-lg right-3 bottom-3 sm:right-5 sm:bottom-5 w-[calc(100vw-1.5rem)] sm:w-[400px] h-[70vh] sm:h-[560px]"}`}
+    >
+      <div className="flex items-center justify-between px-3 py-2 bg-[var(--accent)] text-white rounded-t-lg">
+        <div>
+          <div className="font-semibold text-[14px]">Muse</div>
+          <div className="text-[10px] opacity-80">ERP assistant · reads only, asks before changing anything</div>
+        </div>
+        <div className="flex gap-2 items-center">
+          {msgs.length > 0 && <button type="button" className="text-[11px] opacity-80 hover:opacity-100 cursor-pointer" onClick={() => { setMsgs([]); setCards({}); }}>Clear</button>}
+          {!inline && <button type="button" aria-label="Close" className="text-xl leading-none cursor-pointer px-1" onClick={() => setOpen(false)}>&times;</button>}
+        </div>
+      </div>
+
+      <div ref={list} className="flex-1 overflow-y-auto p-3 space-y-3 text-[13px]">
+        {msgs.length === 0 && (
+          <div className="text-[var(--muted)]">
+            <div>Assalam o alaikum! Ask me about balances, ledgers, yarn stock, production, vouchers or your tasks.</div>
+            <div className="mt-1">Type <b>help</b> for examples.</div>
+          </div>
+        )}
+        {msgs.map((m) =>
+          m.from === "me" ? (
+            <div key={m.id} className="flex justify-end">
+              <div className="bg-[var(--accent)] text-white rounded-lg px-3 py-1.5 max-w-[85%] whitespace-pre-wrap">{m.text}</div>
+            </div>
+          ) : (
+            <div key={m.id} className="bg-[var(--bg)] rounded-lg px-3 py-2 max-w-[100%] space-y-1">
+              {m.blocks?.map((b, i) => <div key={i}>{renderBlock(b, `${m.id}:${i}`)}</div>)}
+            </div>
+          ),
+        )}
+        {busy && <div className="text-[var(--muted)] text-[12px]">Muse is looking…</div>}
+      </div>
+
+      <div className="border-t border-[var(--border-light)] p-2">
+        {msgs.length === 0 && (
+          <div className="flex flex-wrap gap-1 mb-2">
+            {STARTERS.map((s) => (
+              <button key={s} type="button" className="text-[11px] border border-[var(--border)] rounded-full px-2 py-0.5 cursor-pointer hover:bg-[var(--bg)]" onClick={() => (s.endsWith(" ") ? (setInput(s), box.current?.focus()) : send(s))}>{s.trim()}</button>
+            ))}
+          </div>
+        )}
+        <div className="flex gap-2">
+          <input
+            ref={box}
+            value={input}
+            maxLength={500}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") { e.preventDefault(); send(input); }
+              if (e.key === "Escape" && !inline) setOpen(false);
+            }}
+            placeholder="Ask Muse… e.g. balance noor"
+            aria-label="Message Muse"
+            autoComplete="off"
+            className="input-box flex-1"
+            style={{ height: 34 }}
+          />
+          <button type="button" className="btn btn-sm" disabled={busy || !input.trim()} onClick={() => send(input)}>Send</button>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (inline) return panel;
+  return open ? panel : (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      aria-label="Open Muse assistant"
+      title="Muse — ERP assistant"
+      className="no-print fixed z-[60] right-4 bottom-4 sm:right-6 sm:bottom-6 rounded-full shadow-lg bg-[var(--accent)] text-white px-4 h-12 flex items-center gap-2 cursor-pointer hover:opacity-90"
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+      <span className="font-semibold text-[13px]">Muse</span>
+    </button>
+  );
+}

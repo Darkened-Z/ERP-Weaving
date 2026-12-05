@@ -12,6 +12,8 @@ export const SECTIONS = [
     label: null,
     items: [
       { href: "/", label: "Dashboard", key: "dash" },
+      // Muse, the ERP's own assistant — demo only for now (owner 2026-12-05).
+      ...(IS_DEMO ? [{ href: "/muse", label: "Muse Assistant", key: "muse" }] : []),
     ],
   },
   {

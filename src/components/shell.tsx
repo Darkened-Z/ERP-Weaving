@@ -2,6 +2,7 @@ import { requireSession, logout } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { ShellLayout } from "./shell-layout";
 import { SECTIONS } from "@/lib/nav";
+import { museAllowed } from "@/lib/muse/gate";
 
 
 function filterSections(sections: any[], allowed: string[] | null, role: string) {
@@ -41,6 +42,7 @@ export async function Shell({ children, active }: { children: React.ReactNode; a
       sessionName={session.fullName}
       sessionRole={session.roleName}
       logoutAction={handleLogout}
+      muse={museAllowed(session)}
     >
       {children}
     </ShellLayout>
