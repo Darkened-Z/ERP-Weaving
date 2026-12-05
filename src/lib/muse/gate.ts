@@ -2,15 +2,16 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { canAccess } from "@/lib/nav";
 import type { Session } from "@/lib/session-token";
+import { MUSE_ON } from "@/lib/brand";
 
 export const MUSE_HREF = "/muse";
 
 /**
- * Muse is on the public demo only for now (owner 2026-12-05). It needs no
- * outside service, so going live later is just widening this check.
+ * Muse is on for the demo and the live ERP (owner 2026-12-06). It needs no
+ * outside service; MUSE=0 on a deployment switches it off everywhere.
  */
 export function museEnabled(): boolean {
-  return process.env.DEMO_DB === "1";
+  return MUSE_ON;
 }
 
 export function museAllowed(s: Session): boolean {

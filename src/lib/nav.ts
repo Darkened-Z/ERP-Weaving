@@ -5,15 +5,15 @@
 // so a production user reopening the app landed on the full dashboard and
 // could walk into stock and finance (owner 2026-10-20).
 
-import { IS_DEMO } from "@/lib/brand";
+import { IS_DEMO, MUSE_ON } from "@/lib/brand";
 
 export const SECTIONS = [
   {
     label: null,
     items: [
       { href: "/", label: "Dashboard", key: "dash" },
-      // Muse, the ERP's own assistant — demo only for now (owner 2026-12-05).
-      ...(IS_DEMO ? [{ href: "/muse", label: "Muse Assistant", key: "muse" }] : []),
+      // Muse, the ERP's own assistant — demo and live (owner 2026-12-06); MUSE=0 hides it.
+      ...(MUSE_ON ? [{ href: "/muse", label: "Muse Assistant", key: "muse" }] : []),
     ],
   },
   {

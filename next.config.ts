@@ -9,7 +9,8 @@ const frameHeader = isDemo
 const nextConfig: NextConfig = {
   // The demo deployment (DEMO_DB=1) reads its database from this bundled file;
   // production builds leave it out.
-  env: { NEXT_PUBLIC_DEMO: isDemo ? "1" : "" },
+  // Muse (the built-in assistant) is on in every build; MUSE=0 on a deployment turns it off.
+  env: { NEXT_PUBLIC_DEMO: isDemo ? "1" : "", NEXT_PUBLIC_MUSE: process.env.MUSE === "0" ? "" : "1" },
   ...(isDemo ? { outputFileTracingIncludes: { "/**": ["./demo/demo.db"] } } : {}),
   experimental: {
     staleTimes: { dynamic: 0, static: 30 },
