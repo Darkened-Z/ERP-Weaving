@@ -41,6 +41,15 @@ export default async function DamiVoucherPage({
   // follows whatever /settings holds rather than carrying a name in the markup.
   const [company] = await db.select().from(schema.companyProfile).limit(1);
 
+  // The Pakki Parchi this slip is linked to (owner 2026-12-09: PP # replaces Book #).
+  const [linkedPp] = dami.pakki_parchi_id
+    ? await db
+        .select({ vNo: schema.extPackiParchi.vNo })
+        .from(schema.extPackiParchi)
+        .where(eq(schema.extPackiParchi.id, dami.pakki_parchi_id))
+        .limit(1)
+    : [];
+
   // Whoever the goods go to. Purchase Party and Sub Party are off the entry form
   // at the client's request, so Sale Party is normally the one that is filled —
   // but a voucher written before that still has its own value, hence the chain.
@@ -176,7 +185,8 @@ export default async function DamiVoucherPage({
   // Right-hand meta column — the voucher's own identity, label : value.
   const meta: [string, string][] = [
     ["Voucher No.", dami.vNo ?? ""],
-    ["Book #", dami.lvNo != null ? String(dami.lvNo) : ""],
+    // PP # always prints: blank when the slip is not linked to a Pakki Parchi.
+    ["PP #", linkedPp?.vNo ?? " "],
     ["Date", formatDate(dami.vDate)],
     ["Contract #", dami.contNo ?? ""],
     ["Product", dami.productDesc ?? dami.product ?? ""],
