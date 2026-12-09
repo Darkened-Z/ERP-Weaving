@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
-import { and, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { requireSession } from "@/lib/auth";
 import { PrintButton } from "@/components/print-button";
 import { ExportPdfButton, WaPdfButton } from "@/components/wa-pdf-button";
@@ -150,8 +150,28 @@ export default async function PackiBillPage({
         .limit(1)
     : [];
 
+  // Previous = the party's ledger balance on the line just before this bill's
+  // own GPV posting, in the ledger's order (date, then entry order). It used to
+  // sum only earlier DATES, so two bills on one day both showed the same
+  // previous balance (owner 2026-12-09, Waqas Tex). A bill not in the ledger
+  // takes everything up to and including its date.
   let previous = 0;
   if (partyAcc?.code && pp.vDate) {
+    const gpvNo = Number(/(\d+)\s*$/.exec(pp.vNo ?? "")?.[1] ?? 0);
+    const [own] = gpvNo
+      ? await db
+          .select({ id: schema.transMain.id })
+          .from(schema.transMain)
+          .where(and(eq(schema.transMain.vtype, "GPV"), eq(schema.transMain.vno, gpvNo), eq(schema.transMain.vdate, pp.vDate)))
+          .orderBy(sql`${schema.transMain.id} DESC`)
+          .limit(1)
+      : [];
+    const before = own
+      ? or(
+          lt(schema.transMain.vdate, pp.vDate),
+          and(eq(schema.transMain.vdate, pp.vDate), lt(schema.transMain.id, own.id)),
+        )
+      : lte(schema.transMain.vdate, pp.vDate);
     const [row] = await db
       .select({
         dr: sql<number>`COALESCE(SUM(${schema.transDetail.debit}),0)`,
@@ -166,7 +186,7 @@ export default async function PackiBillPage({
           eq(schema.transMain.vno, schema.transDetail.vno),
         ),
       )
-      .where(and(eq(schema.transDetail.accCode, partyAcc.code), lt(schema.transMain.vdate, pp.vDate)));
+      .where(and(eq(schema.transDetail.accCode, partyAcc.code), before));
     previous = rnd(Number(row?.dr ?? 0) - Number(row?.cr ?? 0));
   }
   const remaining = rnd(previous + netAmount);
