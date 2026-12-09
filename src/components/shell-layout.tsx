@@ -6,7 +6,7 @@ import { CommandPalette, CommandPaletteTrigger } from "./command-palette";
 import { FormKeyboard } from "./form-keyboard";
 import { FormPersist } from "./form-persist";
 import { BRAND } from "@/lib/brand";
-import { MuseChat } from "./muse-chat";
+import { MuseChat, MuseTrigger } from "./muse-chat";
 
 type NavItem = { href: string; label: string; key: string; bg?: string };
 type SubSection = { label: string; items: NavItem[]; itemBg?: string };
@@ -27,7 +27,7 @@ export function ShellLayout({
   sessionName: string;
   sessionRole: string;
   logoutAction: () => Promise<void>;
-  /** Show the floating Muse assistant (demo only, user has the Muse module). */
+  /** Show the Muse assistant (top-bar button + chat panel) when the user has the Muse module. */
   muse?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -94,9 +94,11 @@ export function ShellLayout({
           <div className="w-40">
             <CommandPaletteTrigger />
           </div>
+          {muse && active !== "muse" && <MuseTrigger compact />}
         </div>
         <div className="sticky top-0 z-30 bg-white border-b border-[var(--border-light)] px-6 py-3 hidden lg:flex items-center justify-end gap-3 no-print">
           <CommandPaletteTrigger />
+          {muse && active !== "muse" && <MuseTrigger />}
         </div>
         <div className="p-4 sm:p-6 lg:p-8">
           {children}

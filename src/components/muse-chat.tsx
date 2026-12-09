@@ -13,6 +13,28 @@ type Msg = { from: "me" | "muse"; text?: string; blocks?: MuseBlock[]; id: numbe
 type CardState = { busy?: boolean; done?: { ok: boolean; message: string; href?: string } };
 
 const KEY = "muse-chat-v1";
+/** Fired by MuseTrigger (top bar, beside Search) to open the chat. */
+const OPEN_EVENT = "muse:open";
+
+/**
+ * The Muse button in the top bar, beside Search. It used to float bottom-right
+ * and sat on top of the last row / closing balance of long pages like the
+ * ledger (owner 2026-12-09).
+ */
+export function MuseTrigger({ compact = false }: { compact?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
+      aria-label="Open Muse assistant"
+      title="Muse — ERP assistant"
+      className={`no-print shrink-0 rounded-md bg-[var(--accent)] text-white h-9 flex items-center gap-2 cursor-pointer hover:opacity-90 ${compact ? "px-2.5" : "px-3"}`}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+      {!compact && <span className="font-semibold text-[13px]">Muse</span>}
+    </button>
+  );
+}
 const STARTERS = ["help", "my tasks", "production yesterday", "yarn stock", "balance "];
 let seq = 0;
 
@@ -39,6 +61,12 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [msgs]);
   useEffect(() => { if (open) box.current?.focus(); }, [open]);
+  useEffect(() => {
+    if (inline) return;
+    const show = () => setOpen(true);
+    window.addEventListener(OPEN_EVENT, show);
+    return () => window.removeEventListener(OPEN_EVENT, show);
+  }, [inline]);
 
   async function send(text: string) {
     const t = text.trim();
@@ -169,7 +197,7 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
     <div
       role="dialog"
       aria-label="Muse assistant"
-      className={`no-print bg-white flex flex-col ${inline ? "border border-[var(--border)] h-[70vh]" : "fixed z-[60] shadow-2xl border border-[var(--border)] rounded-lg right-3 bottom-3 sm:right-5 sm:bottom-5 w-[calc(100vw-1.5rem)] sm:w-[400px] h-[70vh] sm:h-[560px]"}`}
+      className={`no-print bg-white flex flex-col ${inline ? "border border-[var(--border)] h-[70vh]" : "fixed z-[60] shadow-2xl border border-[var(--border)] rounded-lg right-3 top-[68px] sm:right-5 w-[calc(100vw-1.5rem)] sm:w-[400px] h-[min(70vh,calc(100vh-80px))] sm:h-[min(560px,calc(100vh-80px))]"}`}
     >
       <div className="flex items-center justify-between px-3 py-2 bg-[var(--accent)] text-white rounded-t-lg">
         <div>
@@ -234,16 +262,6 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
   );
 
   if (inline) return panel;
-  return open ? panel : (
-    <button
-      type="button"
-      onClick={() => setOpen(true)}
-      aria-label="Open Muse assistant"
-      title="Muse — ERP assistant"
-      className="no-print fixed z-[60] right-4 bottom-4 sm:right-6 sm:bottom-6 rounded-full shadow-lg bg-[var(--accent)] text-white px-4 h-12 flex items-center gap-2 cursor-pointer hover:opacity-90"
-    >
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-      <span className="font-semibold text-[13px]">Muse</span>
-    </button>
-  );
+  // Closed: nothing on the page — the button lives in the top bar (MuseTrigger).
+  return open ? panel : null;
 }
