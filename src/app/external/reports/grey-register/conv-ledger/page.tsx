@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
 const fmt = (n: number) => new Intl.NumberFormat("en-PK").format(Math.round(n));
 const fmt2 = (n: number) =>
   new Intl.NumberFormat("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
-
+// Width as the contract states it: 63 stays 63, 63.5 stays 63.5.
+const fmtW = (n: number) => new Intl.NumberFormat("en-PK", { maximumFractionDigits: 2 }).format(n);
 
 export default async function GreyRegisterConvLedgerPage({
   searchParams,
@@ -80,6 +81,7 @@ export default async function GreyRegisterConvLedgerPage({
     convCont: r.convCont,
     saleCont: r.saleCont,
     narration: r.narration,
+    width: r.width ?? "",
     than: r.than,
     mtr: r.mtr,
     rate: r.rate,
@@ -108,6 +110,7 @@ export default async function GreyRegisterConvLedgerPage({
                 { key: "convCont", label: "Conv Cont #" },
                 { key: "saleCont", label: "Sale Cont #" },
                 { key: "narration", label: "Narration" },
+                { key: "width", label: "Width" },
                 { key: "than", label: "Than" },
                 { key: "mtr", label: "Mtr" },
                 { key: "rate", label: "Conv. Rate" },
@@ -149,6 +152,7 @@ export default async function GreyRegisterConvLedgerPage({
                 <th className="hidden sm:table-cell" style={{ width: 80 }}>Conv Cont #</th>
                 <th className="hidden sm:table-cell" style={{ width: 80 }}>Sale Cont #</th>
                 <th>Narration</th>
+                <th className="text-right" style={{ width: 60 }}>Width</th>
                 <th className="hidden sm:table-cell text-right" style={{ width: 60 }}>Than</th>
                 <th className="text-right whitespace-nowrap" style={{ width: 100 }}>Mtr</th>
                 <th className="text-right whitespace-nowrap" style={{ width: 90 }}>Conv. Rate</th>
@@ -160,7 +164,7 @@ export default async function GreyRegisterConvLedgerPage({
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="text-center text-[13px] text-[var(--muted)] py-8">
+                  <td colSpan={12} className="text-center text-[13px] text-[var(--muted)] py-8">
                     {party ? "No conversion or payment entries for this party in the period." : "Pick a conversion party above."}
                   </td>
                 </tr>
@@ -176,6 +180,7 @@ export default async function GreyRegisterConvLedgerPage({
                     <td className="hidden sm:table-cell mono text-[12px]">{r.convCont}</td>
                     <td className="hidden sm:table-cell mono text-[12px]">{r.saleCont}</td>
                     <td className="text-[11px] sm:text-[12px] max-w-[120px] sm:max-w-none truncate">{r.narration}</td>
+                    <td className="mono text-right text-[11px] sm:text-[13px]">{r.width ? fmtW(r.width) : ""}</td>
                     <td className="hidden sm:table-cell mono text-right">{r.than ? fmt(r.than) : ""}</td>
                     <td className="mono text-right whitespace-nowrap text-[11px] sm:text-[13px]">{r.kind !== "FIN" ? fmt2(r.mtr) : ""}</td>
                     <td className="mono text-right whitespace-nowrap text-[11px] sm:text-[13px]">{r.rate ? fmt2(r.rate) : ""}</td>
@@ -197,6 +202,7 @@ export default async function GreyRegisterConvLedgerPage({
                   </td>
                   <td className="hidden sm:table-cell" />
                   <td className="hidden sm:table-cell" />
+                  <td />
                   <td />
                   <td className="hidden sm:table-cell mono text-right font-bold">{fmt(total.than)}</td>
                   <td className="mono text-right whitespace-nowrap font-bold">{fmt2(total.mtr)}</td>

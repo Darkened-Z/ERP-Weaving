@@ -12,6 +12,8 @@ export type ConvLedgerLine = {
   narration: string;
   convCont: string;
   saleCont: string;
+  /** Cloth width from the lot's contract (conv or sale), else its construction; null when none. */
+  width: number | null;
   than: number;
   mtr: number;
   rate: number;
@@ -96,13 +98,18 @@ export async function loadConvLedger(party: string, partyCoa: string, from: stri
             grayQltyCode: schema.extGreyConvContract.grayQltyCode,
             grayCode: schema.extGreyConvContract.grayCode,
             convRate: schema.extGreyConvContract.convRatePerMtr,
+            width: schema.extGreyConvContract.width,
           })
           .from(schema.extGreyConvContract)
           .where(inArray(schema.extGreyConvContract.contNo, contractNos))
       : Promise.resolve([]),
     contractNos.length
       ? db
-          .select({ contractNo: schema.extGreySalContract.contractNo, greyCode: schema.extGreySalContract.greyCode })
+          .select({
+            contractNo: schema.extGreySalContract.contractNo,
+            greyCode: schema.extGreySalContract.greyCode,
+            width: schema.extGreySalContract.width,
+          })
           .from(schema.extGreySalContract)
           .where(inArray(schema.extGreySalContract.contractNo, contractNos))
       : Promise.resolve([]),
@@ -151,17 +158,33 @@ export async function loadConvLedger(party: string, partyCoa: string, from: stri
   const constrByCode = new Map(
     constructions.map((g) => [String(g.code), fullConstruction(g, countLabels) || g.description || String(g.code)]),
   );
+  const widthByCode = new Map(constructions.map((g) => [String(g.code), g.width ?? null]));
   const qualityOfContract = new Map<string, string>();
+  // Width the contract was made at; a contract with none falls back to its construction's width.
+  const widthOfContract = new Map<string, number | null>();
   const convRateOfContract = new Map(convContracts.map((c) => [c.contNo, c.convRate ?? 0]));
   for (const c of convContracts) {
     const code = c.grayQltyCode ?? c.grayCode ?? "";
-    if (c.contNo) qualityOfContract.set(c.contNo, constrByCode.get(String(code)) ?? String(code));
+    if (c.contNo) {
+      qualityOfContract.set(c.contNo, constrByCode.get(String(code)) ?? String(code));
+      widthOfContract.set(c.contNo, c.width || widthByCode.get(String(code)) || null);
+    }
   }
   for (const c of salContracts) {
     if (c.contractNo && !qualityOfContract.has(c.contractNo)) {
       qualityOfContract.set(c.contractNo, constrByCode.get(String(c.greyCode)) ?? String(c.greyCode ?? ""));
     }
+    if (c.contractNo && !widthOfContract.get(c.contractNo)) {
+      widthOfContract.set(c.contractNo, c.width || widthByCode.get(String(c.greyCode)) || null);
+    }
   }
+  const widthOf = (contracts: (string | null | undefined)[], quality: string | null | undefined) => {
+    for (const c of contracts) {
+      const w = widthOfContract.get((c ?? "").trim());
+      if (w) return w;
+    }
+    return widthByCode.get(String(quality ?? "")) || null;
+  };
 
   const lines: Omit<ConvLedgerLine, "balance">[] = [
     ...parchis.map((r) => {
@@ -177,6 +200,7 @@ export async function loadConvLedger(party: string, partyCoa: string, from: stri
           "",
         convCont: (r.convContNo ?? "").trim(),
         saleCont: (r.convContNoSale ?? r.convContSale2 ?? "").trim(),
+        width: widthOf([r.convContNo, r.convContNoSale, r.convContSale2], r.quality),
         than: r.than ?? 0,
         mtr,
         rate,
@@ -198,6 +222,7 @@ export async function loadConvLedger(party: string, partyCoa: string, from: stri
         narration: constrByCode.get(String(r.dspQuality ?? "")) ?? r.contactQuality ?? r.dspQuality ?? "",
         convCont: (r.contNo ?? "").trim(),
         saleCont: "",
+        width: widthOf([r.contNo], r.dspQuality),
         than: r.than ?? 0,
         mtr,
         rate,
@@ -214,6 +239,7 @@ export async function loadConvLedger(party: string, partyCoa: string, from: stri
       narration: (r.narration ?? "").trim(),
       convCont: "",
       saleCont: "",
+      width: null,
       than: 0,
       mtr: 0,
       rate: 0,
