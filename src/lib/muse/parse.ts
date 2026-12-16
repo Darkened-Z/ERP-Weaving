@@ -15,6 +15,7 @@ export type Intent =
   | { kind: "help" }
   | { kind: "brief" }
   | { kind: "scores" }
+  | { kind: "explain"; q: string }
   | { kind: "balance"; party: string }
   | { kind: "ledger"; party: string; range: Range | null }
   | { kind: "yarn_stock"; count: string }
@@ -139,6 +140,12 @@ function parseExact(input: string, today: string): Intent {
   // The manager's briefing: "brief", "problems", "what needs attention", "aaj ka kaam", "masle"
   if (/^(?:(?:daily |morning |today'?s )?brief(?:ing)?|problems?|issues?|errors?|alerts?|mistakes?|check(?:s| everything)?|what needs attention|needs attention|what should i do( today)?|to ?do|today|aaj|aaj ka kaam|kya karna (?:hai|he|h)|mas(?:la|le|ail)|ghalti(?:yan)?|galti(?:yan)?|manager)$/.test(text)) return { kind: "brief" };
   if (/^(?:(?:team |my |mill )?scores?|performance|report card|kaun (?:late|peeche) hai|who is late)$/.test(text)) return { kind: "scores" };
+
+  // Asking about something Muse flagged: "why 1.02.01", "explain LV 59", "CHQ #12 kya hai", or a bare account code.
+  const why = text.match(/^(?:why(?: is| are)?|explain|what(?:'s| is| are)|tell me (?:more )?about|details? (?:of|for|on|about)|more (?:on|about)|inquire|enquire)\s+(.+)$/)
+    ?? text.match(/^(.+?)\s+(?:kya (?:hai|he|h)|kia (?:hai|he)|kyun|kyon|kiyun|kya masla (?:hai|he)|ka masla(?: kya (?:hai|he))?|explain|why)$/);
+  if (why) return { kind: "explain", q: why[1].replace(/[?!]+$/, "").trim() };
+  if (/^\d{1,2}(?:\.\d{1,5}){1,5}$/.test(text)) return { kind: "explain", q: text };
 
   // "open trial balance", "go to cash book", "knotting kholo" — a page, even if it names a keyword
   const nav = /^(?:open|go to|goto|kholo|khol)\s+(.+)$/.exec(text) ?? /^(.+?)\s+(?:kholo|khol do)$/.exec(text);

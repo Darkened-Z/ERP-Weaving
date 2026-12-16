@@ -52,6 +52,49 @@ const SEV: Record<Severity, { label: string; color: string }> = {
 
 const SHOW = 5;
 
+export type Suggestion = { label: string; ask: string; fill?: boolean };
+
+const GENERAL: Suggestion[] = [
+  { label: "Today's briefing", ask: "brief" },
+  { label: "Who is late?", ask: "scores" },
+  { label: "My tasks", ask: "my tasks" },
+  { label: "Overdue tasks", ask: "overdue" },
+  { label: "Production yesterday", ask: "production yesterday" },
+  { label: "Yarn stock", ask: "yarn stock" },
+  { label: "A party's balance…", ask: "balance ", fill: true },
+  { label: "What can you ask?", ask: "help" },
+];
+
+/** Tap-to-ask questions: about today's top problems first, then the everyday ones. */
+export function suggestions(b?: Briefing | null): Suggestion[] {
+  const mine: Suggestion[] = [];
+  for (const g of b?.groups.slice(0, 4) ?? []) {
+    const it = g.items[0];
+    if (it) mine.push({ label: `Why: ${it.label.split(" — ")[0]}`, ask: `why ${it.label}` });
+  }
+  if (b?.groups.length) mine.push({ label: `Explain: ${b.groups[0].title.split(" ").slice(0, 5).join(" ")}…`, ask: `explain ${b.groups[0].id}` });
+  return [...mine, ...GENERAL];
+}
+
+/** Suggested questions as a list (Muse page) — each tap asks the inline chat. */
+export function SuggestedQuestions() {
+  const [b, setB] = useState<Briefing | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadBrief().then((r) => { if (live && r) setB(r.briefing); });
+    return () => { live = false; };
+  }, []);
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {suggestions(b).filter((x) => !x.fill).map((x) => (
+        <button key={x.ask} type="button" onClick={() => askMuse(x.ask)} className="text-[12px] border border-[var(--border)] px-2.5 py-1 cursor-pointer hover:bg-[var(--bg)] text-left">
+          {x.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Red count beside "Muse Assistant" in the sidebar, same number as the top-bar button. */
 export function MuseNavBadge() {
   const [b, setB] = useState<{ count: number; high: number } | null>(null);
@@ -104,6 +147,7 @@ export function BriefCard({ b, all = false }: { b: Briefing; all?: boolean }) {
               <li key={it.key} className="text-[12px] flex gap-2">
                 <a href={it.href} className="underline decoration-[var(--border)] hover:decoration-current flex-1 min-w-0">{it.label}</a>
                 {it.days != null && <span className="text-[10.5px] text-[var(--muted)] whitespace-nowrap">{days(it.days)}</span>}
+                <button type="button" onClick={() => askMuse(`why ${it.label}`)} title="Ask Muse about this" className="text-[10.5px] font-semibold text-[var(--accent)] hover:underline cursor-pointer whitespace-nowrap">Ask</button>
               </li>
             ))}
           </ul>

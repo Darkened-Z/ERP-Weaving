@@ -7,7 +7,7 @@ import { parseWithFixes, type Intent } from "@/lib/muse/parse";
 import { isSlip, nameFit, nameWords } from "@/lib/muse/fuzzy";
 import type { Session } from "@/lib/session-token";
 import { buildBriefing, type Briefing } from "@/lib/muse/briefing";
-import { checksFor, fixStats } from "@/lib/muse/checks";
+import { checksFor, fixStats, type CheckResult, type IssueItem } from "@/lib/muse/checks";
 import { taskDashboard } from "@/lib/task-dashboard";
 
 /**
@@ -64,6 +64,7 @@ export const HELP: MuseBlock[] = [
       ["pay 5000 to sunrise for freight", "A CP draft to enter yourself"],
       ["brief  ·  problems  ·  aaj ka kaam", "Today's briefing: what needs fixing, cheques due, your tasks"],
       ["scores", "Team on-time scores and how fast problems get fixed"],
+      ["why 1.02.01  ·  LV 59 kya hai", "Ask about anything Muse flagged — or tap Ask next to it"],
       ["open trial balance", "Find any page"],
     ],
   },
@@ -420,6 +421,121 @@ async function scores(s: Session, today: string): Promise<MuseBlock[]> {
   return out;
 }
 
+/* ---------------- asking about a flagged problem ---------------- */
+
+const SEV_LABEL = { high: "Fix now", medium: "Check", low: "Tidy up" } as const;
+const flat = (s: string) => s.toLowerCase().replace(/[·—–,#()"“”']/g, " ").replace(/\s+/g, " ").trim();
+const ASK_FILLER = /\b(?:this|that|the|is|a|an|ye|yeh|wo|woh|kya|hai|he|about|problem|issue|item|masla|ka|ki|ke)\b/g;
+const isCode = (q: string) => /^\d{1,2}(?:\.\d{1,5}){1,5}$/.test(q);
+
+async function explain(s: Session, q: string, today: string): Promise<MuseBlock[]> {
+  const nq = flat(q.replace(ASK_FILLER, " "));
+  if (!nq) return [text("Which one? e.g. “why 1.02.01” — or tap Ask next to an item in the briefing.")];
+  const checks = await checksFor(s, today);
+  const words = nq.split(" ");
+  const hits: { c: CheckResult; it: IssueItem; score: number }[] = [];
+  for (const c of checks) for (const it of c.items) {
+    const label = flat(it.label);
+    const score = it.key.toLowerCase() === nq || flat(it.label.split(" — ")[0]) === nq || label === nq ? 3
+      : label.startsWith(nq) ? 2
+      : words.every((w) => label.includes(w)) ? 1 : 0;
+    if (score) hits.push({ c, it, score });
+  }
+  const best = Math.max(0, ...hits.map((h) => h.score));
+  const top = hits.filter((h) => h.score === best);
+  if (top.length === 1) return explainItem(s, top[0].c, top[0].it);
+  if (top.length > 1) {
+    return [
+      text(`“${q}” matches ${top.length} flagged items — which one?`),
+      { t: "choices", items: top.slice(0, 8).map((h) => ({ label: `${h.it.label} (${SEV_LABEL[h.c.severity]})`, ask: `why ${h.it.label}` })) },
+    ];
+  }
+  const group = checks.find((c) => c.id === nq.replace(/ /g, "_") || words.every((w) => flat(c.title).includes(w)));
+  if (group) return explainGroup(group);
+  if (isCode(nq)) return canAccess(s, HREF.ledger) ? codeEntries(nq) : noAccess("the General Ledger");
+  // Not a flagged item: "what is balance noor" is still a normal question.
+  const inner = parseWithFixes(q, today).intent;
+  if (inner.kind !== "open" && inner.kind !== "help" && inner.kind !== "explain") return reply(s, inner, q, today);
+  return [text(`Nothing on today's list matches “${q}”. Type “brief” to see the list, then tap Ask next to an item.`)];
+}
+
+function explainGroup(c: CheckResult): MuseBlock[] {
+  return [
+    text(`${SEV_LABEL[c.severity]} · ${c.title} — ${c.items.length} open.`),
+    text(`What to do: ${c.advice}`),
+    {
+      t: "table",
+      head: ["Item", "Open"],
+      rows: c.items.slice(0, 30).map((it) => [it.label, it.days == null ? "" : it.days === 0 ? "today" : `${it.days}d`]),
+    },
+    ...(c.items.length > 30 ? [text(`…and ${c.items.length - 30} more on the page.`)] : []),
+    { t: "choices", items: c.items.slice(0, 4).map((it) => ({ label: `Why: ${it.label.split(" — ")[0]}`, ask: `why ${it.label}` })) },
+    { t: "links", links: [{ label: "Open the page", href: c.page }] },
+  ];
+}
+
+async function explainItem(s: Session, c: CheckResult, it: IssueItem): Promise<MuseBlock[]> {
+  const since = it.days == null ? "" : it.days === 0 ? " First noticed today." : ` Open for ${it.days} day${it.days > 1 ? "s" : ""}.`;
+  return [
+    text(`${SEV_LABEL[c.severity]} · ${c.title}`),
+    text(`${it.label}.${since}`),
+    text(`What to do: ${c.advice}`),
+    ...(await detail(s, c.id, it.key)),
+    { t: "links", links: [{ label: "Open it", href: it.href }, ...(it.href.split("?")[0] !== c.page ? [{ label: "Open the page", href: c.page }] : [])] },
+  ];
+}
+
+/** The records behind a flagged item, where Muse can show them. */
+async function detail(s: Session, checkId: string, key: string): Promise<MuseBlock[]> {
+  const ledgerOk = canAccess(s, HREF.ledger);
+  if (checkId === "coa_missing") return ledgerOk ? codeEntries(key) : [];
+  if (checkId === "gl_unbalanced") {
+    const [, vtype, vno] = key.split("|");
+    return voucher(s, vtype, Number(vno));
+  }
+  if (checkId.startsWith("accrual_")) return ledgerOk ? ledger(key, null) : [];
+  return [];
+}
+
+/** Entries posted to a code — works even when the code is missing from the chart. */
+async function codeEntries(code: string): Promise<MuseBlock[]> {
+  const d = schema.transDetail, m = schema.transMain, c = schema.chartOfAccounts;
+  const [acc] = await db.select({ name: c.description }).from(c).where(eq(c.code, code)).limit(1);
+  const lines = await db
+    .select({ date: m.vdate, vtype: d.vtype, vno: d.vno, fy: d.fyCode, narration: d.narration, dr: d.debit, cr: d.credit })
+    .from(d)
+    .innerJoin(m, and(eq(d.fyCode, m.fyCode), eq(d.vtype, m.vtype), eq(d.vno, m.vno)))
+    .where(eq(d.accCode, code))
+    .orderBy(desc(m.vdate), desc(d.vno));
+  if (!lines.length) return [text(`Nothing is posted to ${code}${acc ? ` (${acc.name})` : ""}.`)];
+  const out: MuseBlock[] = [];
+  if (!acc) {
+    // The nearest head that does exist, so the user knows where it belongs.
+    const segs = code.split(".");
+    let parent: { code: string; name: string | null } | undefined;
+    for (let k = segs.length - 1; k > 0 && !parent; k--) {
+      [parent] = await db.select({ code: c.code, name: c.description }).from(c).where(eq(c.code, segs.slice(0, k).join("."))).limit(1);
+    }
+    const types = [...new Set(lines.map((l) => l.vtype))];
+    out.push(text(
+      `${code} is not in the Chart of Accounts, but ${lines.length} ledger line${lines.length > 1 ? "s are" : " is"} posted to it (${types.join(", ")}${types.includes("OPN") ? " — opening balances" : ""}).` +
+      (parent ? ` It would sit under ${parent.code} ${parent.name ?? ""}.` : " No parent head exists either.") +
+      " Add the code to the chart (Define → Chart of Accounts) or move these lines to the right account.",
+    ));
+  }
+  const bal = lines.reduce((a, l) => a + (l.dr ?? 0) - (l.cr ?? 0), 0);
+  out.push(
+    {
+      t: "table",
+      head: ["Date", "Voucher", "Narration", "Dr", "Cr"],
+      num: [3, 4],
+      rows: lines.slice(0, ROWS).map((l) => [l.date ?? "", `${l.vtype}-${l.vno} (${l.fy})`, (l.narration ?? "").slice(0, 70), l.dr ? fmtMoney(l.dr) : "", l.cr ? fmtMoney(l.cr) : ""]),
+    },
+    text(`${lines.length > ROWS ? `Newest ${ROWS} of ${lines.length} lines. ` : ""}Balance: ${money(Math.round(bal * 100) / 100)}`),
+  );
+  return out;
+}
+
 /* ---------------- entry ---------------- */
 
 export async function answer(s: Session, input: string, today: string): Promise<MuseBlock[]> {
@@ -443,6 +559,8 @@ async function reply(s: Session, i: Intent, input: string, today: string): Promi
       return [{ t: "brief", b: await buildBriefing(s, today) }];
     case "scores":
       return scores(s, today);
+    case "explain":
+      return explain(s, i.q, today);
     case "balance":
       return canAccess(s, HREF.ledger) ? balance(i.party) : noAccess("the General Ledger");
     case "ledger":

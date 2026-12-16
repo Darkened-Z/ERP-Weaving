@@ -43,7 +43,7 @@ export function summariseReply(blocks: MuseBlock[]): string {
 }
 
 /** Muse could not place the message (worth reading: what people expect it to know). */
-export const isMiss = (blocks: MuseBlock[]) => blocks.length === 1 && blocks[0].t === "text" && /^I didn't understand|^No account (matches|is called)/.test(blocks[0].text);
+export const isMiss = (blocks: MuseBlock[]) => blocks.length === 1 && blocks[0].t === "text" && /^I didn't understand|^No account (matches|is called)|^Nothing on today's list matches/.test(blocks[0].text);
 
 export function logMuse(who: Who | null, e: { kind: MuseLogKind; text?: string | null; intent?: string | null; reply?: string | null; ok?: boolean; ms?: number | null; path?: string | null }) {
   const row = {

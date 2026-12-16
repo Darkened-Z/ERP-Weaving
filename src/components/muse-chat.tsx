@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { MuseBlock } from "@/lib/muse/answer";
-import { ASK_EVENT, BriefCard, karachiDay, loadBrief } from "./muse-manager";
+import { ASK_EVENT, BriefCard, karachiDay, loadBrief, suggestions } from "./muse-manager";
+import type { Briefing } from "@/lib/muse/briefing";
 
 /**
  * Muse, the ERP's own assistant (no AI, no outside service). A floating chat on
@@ -51,7 +52,6 @@ export function MuseTrigger({ compact = false }: { compact?: boolean }) {
     </button>
   );
 }
-const STARTERS = ["brief", "scores", "my tasks", "production yesterday", "yarn stock", "balance "];
 /** Last day Muse opened itself, and the urgent count it showed then (so a NEW urgent problem pops it open again). */
 const SEEN = "muse-auto-v1";
 let seq = 0;
@@ -62,6 +62,8 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [cards, setCards] = useState<Record<string, CardState>>({});
+  const [brief, setBrief] = useState<Briefing | null>(null);
+  useEffect(() => { if (open) loadBrief().then((r) => r && setBrief(r.briefing)); }, [open]);
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
 
@@ -287,13 +289,11 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
       </div>
 
       <div className="border-t border-[var(--border-light)] p-2">
-        {msgs.length === 0 && (
-          <div className="flex flex-wrap gap-1 mb-2">
-            {STARTERS.map((s) => (
-              <button key={s} type="button" className="text-[11px] border border-[var(--border)] rounded-full px-2 py-0.5 cursor-pointer hover:bg-[var(--bg)]" onClick={() => (s.endsWith(" ") ? (setInput(s), box.current?.focus()) : send(s))}>{s.trim()}</button>
-            ))}
-          </div>
-        )}
+        <div className="flex gap-1 mb-2 overflow-x-auto pb-0.5" aria-label="Suggested questions">
+          {suggestions(brief).map((s) => (
+            <button key={s.ask} type="button" disabled={busy} className="text-[11px] border border-[var(--border)] rounded-full px-2 py-0.5 cursor-pointer hover:bg-[var(--bg)] whitespace-nowrap shrink-0" onClick={() => (s.fill ? (setInput(s.ask), box.current?.focus()) : send(s.ask))}>{s.label}</button>
+          ))}
+        </div>
         <div className="flex gap-2">
           <input
             ref={box}

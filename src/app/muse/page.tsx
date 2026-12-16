@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Shell } from "@/components/shell";
 import { MuseChat } from "@/components/muse-chat";
-import { BriefCard } from "@/components/muse-manager";
+import { BriefCard, SuggestedQuestions } from "@/components/muse-manager";
 import { museEnabled } from "@/lib/muse/gate";
 import { requireSession } from "@/lib/auth";
 import { buildBriefing } from "@/lib/muse/briefing";
@@ -23,10 +23,16 @@ export default async function MusePage() {
           you enter and save yourself. Nothing you type leaves this server; messages and replies are kept in the Muse Log, which admins can read.
         </p>
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start">
+          <div className="space-y-6">
+          <section className="border-2 border-black p-5 bg-white">
+            <div className="label mb-3">Suggested questions — tap to ask</div>
+            <SuggestedQuestions />
+          </section>
           <section className="border-2 border-black p-5 bg-white">
             <div className="label mb-3">Needs attention</div>
             {brief ? <BriefCard b={brief} all /> : <p className="text-[13px] text-[var(--muted)]">Couldn&apos;t load the checks right now — refresh the page.</p>}
           </section>
+          </div>
           <MuseChat inline />
         </div>
       </div>

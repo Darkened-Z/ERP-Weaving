@@ -92,3 +92,40 @@ test("accruals: month-end and month-start accounts, grace to the 5th", async () 
   assert.deepEqual(missingAccrualMonths(rent, "2026-12-16"), ["2026-12"]);
   assert.deepEqual(missingAccrualMonths([pay("2026-10-05")], "2026-12-16"), []);
 });
+
+test("asking about a flagged item: why / kya hai / bare code / Ask button text", async () => {
+  for (const [w, q] of [["why 1.02.01", "1.02.01"], ["1.02.01 kya hai", "1.02.01"], ["1.02.01", "1.02.01"], ["explain LV 59", "lv 59"], ["what is the coa problem?", "the coa problem"]]) {
+    const i = parse(w, T);
+    assert.equal(i.kind, "explain", w);
+    assert.equal((i as { q: string }).q, q, w);
+  }
+  assert.equal(parse("what needs attention", T).kind, "brief");
+  const D = "2026-12-16"; // demo looms are idle by then, so something is flagged
+  const groups = await checksFor(admin, D);
+  assert.ok(groups.length, "demo data has something flagged");
+  const g = groups[0], it = g.items[0];
+  const blocks = await answer(admin, `why ${it.label}`,D);
+  assert.ok(blocks.some((b) => b.t === "text" && b.text.includes(g.title)), JSON.stringify(blocks).slice(0, 300));
+  assert.ok(blocks.some((b) => b.t === "links" && b.links[0].href === it.href));
+  const group = await answer(admin, `explain ${g.id}`,D);
+  assert.ok(group.some((b) => b.t === "table"));
+  const none = await answer(admin, "why zzqx nothing",D);
+  assert.match((none[0] as { text: string }).text, /^Nothing on today's list matches/);
+  const bal = await answer(admin, "what is balance noor",D);
+  assert.ok(!(bal[0] as { text?: string }).text?.startsWith("Nothing on today"), "a normal question still works");
+  // A restricted user can't open items outside their menu by asking.
+  const other = groups.find((x) => x.page !== "/inventory/daily-production");
+  if (other) {
+    const r = await answer(clerk, `why ${other.items[0].label}`,D);
+    assert.ok(!r.some((b) => b.t === "text" && b.text.includes(other.title)));
+  }
+});
+
+test("unknown account code: entries + nearest parent", async () => {
+  await db.run(sql`INSERT INTO trans_main (fy_code, vtype, vno, vdate) VALUES ('2026-2027', 'JV', 990001, '2026-10-10')`);
+  await db.run(sql`INSERT INTO trans_detail (fy_code, vtype, vno, srno, acc_code, narration, debit, credit) VALUES ('2026-2027', 'JV', 990001, 1, '1.01.99', 'test line', 500, 0)`);
+  const blocks = await answer(admin, "why 1.01.99", T);
+  const all = JSON.stringify(blocks);
+  assert.match(all, /not in the Chart of Accounts/);
+  assert.match(all, /JV-990001/);
+});
