@@ -3,11 +3,6 @@ import { db, schema } from "@/db";
 import { eq, sql } from "drizzle-orm";
 import Link from "next/link";
 import { BRAND } from "@/lib/brand";
-import { getSession } from "@/lib/auth";
-import { museAllowed } from "@/lib/muse/gate";
-import { buildBriefing } from "@/lib/muse/briefing";
-import { BriefCard } from "@/components/muse-manager";
-import { today } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -117,9 +112,6 @@ export default async function Dashboard() {
     Operations: "var(--h5)",
   };
 
-  const session = await getSession();
-  const brief = session && museAllowed(session) ? await buildBriefing(session, today()).catch(() => null) : null;
-
   return (
     <Shell active="dash">
       <div className="animate-in">
@@ -135,13 +127,6 @@ export default async function Dashboard() {
             <div className="mono text-lg font-bold mt-1">{fyRow?.startDate ?? company?.fyStart} — {fyRow?.endDate ?? company?.fyEnd}</div>
           </div>
         </div>
-
-        {brief && (
-          <div className="border-2 border-black p-5 mb-10 no-print">
-            <div className="label mb-2">Muse · today&apos;s briefing</div>
-            <BriefCard b={brief} />
-          </div>
-        )}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-black border-2 border-black mb-10">
           <div className="bg-white p-5">

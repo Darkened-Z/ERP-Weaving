@@ -109,8 +109,6 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
       const moreUrgent = !firstToday && r.high > (seen?.high ?? 0);
       try { localStorage.setItem(SEEN, JSON.stringify({ day, high: r.high })); } catch { /* storage full */ }
       if (!firstToday && !moreUrgent) return;
-      // The dashboard already shows the briefing card.
-      if (window.location.pathname === "/") return;
       if (!r.count && !firstToday) return;
       setMsgs((m) => [...m, { from: "muse", id: seq++, blocks: [
         ...(moreUrgent ? [{ t: "text" as const, text: "Something new needs fixing:" }] : []),
