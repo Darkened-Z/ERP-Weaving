@@ -52,7 +52,29 @@ const SEV: Record<Severity, { label: string; color: string }> = {
 
 const SHOW = 5;
 
-export function BriefCard({ b }: { b: Briefing }) {
+/** Red count beside "Muse Assistant" in the sidebar, same number as the top-bar button. */
+export function MuseNavBadge() {
+  const [b, setB] = useState<{ count: number; high: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadBrief().then((r) => { if (live && r) setB({ count: r.count, high: r.high }); });
+    return () => { live = false; };
+  }, []);
+  if (!b || !b.count) return null;
+  return (
+    <span
+      className="mono text-[10px] font-bold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center text-white"
+      style={{ background: "#dc2626" }}
+      title={`${b.count} thing${b.count > 1 ? "s" : ""} need attention${b.high ? ` · ${b.high} to fix now` : ""}`}
+    >
+      {b.count > 99 ? "99+" : b.count}
+    </span>
+  );
+}
+
+/** `all` = list every item (the Muse page); the panel shows the first few of each group. */
+export function BriefCard({ b, all = false }: { b: Briefing; all?: boolean }) {
+  const show = all ? Infinity : SHOW;
   const total = b.counts.high + b.counts.medium + b.counts.low;
   const summary = [
     b.counts.high && `${b.counts.high} to fix now`,
@@ -78,14 +100,14 @@ export function BriefCard({ b }: { b: Briefing }) {
             <span className="mono text-[12px] ml-auto">{g.items.length}</span>
           </div>
           <ul className="mt-1 space-y-0.5">
-            {g.items.slice(0, SHOW).map((it) => (
+            {g.items.slice(0, show).map((it) => (
               <li key={it.key} className="text-[12px] flex gap-2">
                 <a href={it.href} className="underline decoration-[var(--border)] hover:decoration-current flex-1 min-w-0">{it.label}</a>
                 {it.days != null && <span className="text-[10.5px] text-[var(--muted)] whitespace-nowrap">{days(it.days)}</span>}
               </li>
             ))}
           </ul>
-          {g.items.length > SHOW && <a href={g.page} className="text-[11px] underline text-[var(--muted)]">+ {g.items.length - SHOW} more on the page</a>}
+          {g.items.length > show && <a href={g.page} className="text-[11px] underline text-[var(--muted)]">+ {g.items.length - show} more on the page</a>}
           <div className="text-[11px] text-[var(--muted)] mt-0.5">{g.advice}</div>
         </div>
       ))}
@@ -93,10 +115,10 @@ export function BriefCard({ b }: { b: Briefing }) {
       {(b.tasks.overdue.length > 0 || b.tasks.today.length > 0 || (b.tasks.teamOverdue ?? 0) > 0) && (
         <div className="border-l-2 border-[var(--accent)] pl-2">
           <div className="font-semibold text-[12.5px]">Tasks</div>
-          {b.tasks.overdue.slice(0, SHOW).map((t) => (
+          {b.tasks.overdue.slice(0, show).map((t) => (
             <div key={t.id} className="text-[12px]"><Link href={`/tasks/${t.id}`} className="underline">{t.no}</Link> {t.title} <span className="text-[#b91c1c] text-[10.5px]">overdue since {t.date}</span></div>
           ))}
-          {b.tasks.today.slice(0, SHOW).map((t) => (
+          {b.tasks.today.slice(0, show).map((t) => (
             <div key={t.id} className="text-[12px]"><Link href={`/tasks/${t.id}`} className="underline">{t.no}</Link> {t.title} <span className="text-[var(--muted)] text-[10.5px]">due today</span></div>
           ))}
           {b.tasks.scope === "mill" && (b.tasks.teamOverdue ?? 0) > 0 && (

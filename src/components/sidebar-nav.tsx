@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { MuseNavBadge } from "./muse-manager";
 
 type NavItem = { href: string; label: string; key: string; bg?: string };
 type SubSection = { label: string; items: NavItem[]; itemBg?: string };
@@ -81,13 +82,14 @@ export function SidebarNav({ sections, active, onNavigate }: { sections: Section
                   key={item.key}
                   href={item.href}
                   onClick={onNavigate}
-                  className={`block px-5 py-2 text-[13px] font-medium transition-colors ${
+                  className={`flex items-center gap-2 px-5 py-2 text-[13px] font-medium transition-colors ${
                     active === item.key
                       ? "bg-[var(--sidebar-active-bg)] text-[var(--sidebar-active-fg)]"
                       : "text-[var(--sidebar-muted)] hover:text-[var(--sidebar-fg)] hover:bg-[var(--sidebar-hover-bg)]"
                   }`}
                 >
-                  {item.label}
+                  <span className="flex-1">{item.label}</span>
+                  {item.key === "muse" && <MuseNavBadge />}
                 </Link>
               ))}
             </div>
