@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { SidebarNav } from "./sidebar-nav";
 import { CommandPalette, CommandPaletteTrigger } from "./command-palette";
 import { FormKeyboard } from "./form-keyboard";
 import { FormPersist } from "./form-persist";
 import { BRAND } from "@/lib/brand";
 import { MuseChat, MuseTrigger } from "./muse-chat";
+import { MuseHints } from "./muse-manager";
 
 type NavItem = { href: string; label: string; key: string; bg?: string };
 type SubSection = { label: string; items: NavItem[]; itemBg?: string };
@@ -101,6 +102,7 @@ export function ShellLayout({
           {muse && active !== "muse" && <MuseTrigger />}
         </div>
         <div className="p-4 sm:p-6 lg:p-8">
+          {muse && active !== "muse" && <Suspense fallback={null}><MuseHints /></Suspense>}
           {children}
         </div>
       </main>

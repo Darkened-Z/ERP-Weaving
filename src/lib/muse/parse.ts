@@ -13,6 +13,8 @@ export type Range = { from: string; to: string; label: string };
 
 export type Intent =
   | { kind: "help" }
+  | { kind: "brief" }
+  | { kind: "scores" }
   | { kind: "balance"; party: string }
   | { kind: "ledger"; party: string; range: Range | null }
   | { kind: "yarn_stock"; count: string }
@@ -133,6 +135,10 @@ function parseExact(input: string, today: string): Intent {
   const raw = input.replace(/\s+/g, " ").trim().slice(0, 500);
   const text = raw.toLowerCase();
   if (!text || /^(?:help|madad|\?|hi|hello|salam|assalam.*|aoa|what can you do.*|commands?)$/.test(text)) return { kind: "help" };
+
+  // The manager's briefing: "brief", "problems", "what needs attention", "aaj ka kaam", "masle"
+  if (/^(?:(?:daily |morning |today'?s )?brief(?:ing)?|problems?|issues?|errors?|alerts?|mistakes?|check(?:s| everything)?|what needs attention|needs attention|what should i do( today)?|to ?do|today|aaj|aaj ka kaam|kya karna (?:hai|he|h)|mas(?:la|le|ail)|ghalti(?:yan)?|galti(?:yan)?|manager)$/.test(text)) return { kind: "brief" };
+  if (/^(?:(?:team |my |mill )?scores?|performance|report card|kaun (?:late|peeche) hai|who is late)$/.test(text)) return { kind: "scores" };
 
   // "open trial balance", "go to cash book", "knotting kholo" — a page, even if it names a keyword
   const nav = /^(?:open|go to|goto|kholo|khol)\s+(.+)$/.exec(text) ?? /^(.+?)\s+(?:kholo|khol do)$/.exec(text);

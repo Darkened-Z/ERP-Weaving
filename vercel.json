@@ -3,5 +3,6 @@
   "framework": "nextjs",
   "regions": ["bom1"],
   "buildCommand": "npm run build",
-  "outputDirectory": ".next"
+  "outputDirectory": ".next",
+  "crons": [{ "path": "/api/m/muse-digest", "schedule": "0 3 * * *" }]
 }

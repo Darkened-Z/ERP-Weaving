@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { MuseBlock } from "@/lib/muse/answer";
+import { ASK_EVENT, BriefCard, karachiDay, loadBrief } from "./muse-manager";
 
 /**
  * Muse, the ERP's own assistant (no AI, no outside service). A floating chat on
@@ -22,6 +23,12 @@ const OPEN_EVENT = "muse:open";
  * ledger (owner 2026-12-09).
  */
 export function MuseTrigger({ compact = false }: { compact?: boolean }) {
+  const [badge, setBadge] = useState<{ count: number; high: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadBrief().then((r) => { if (live && r) setBadge({ count: r.count, high: r.high }); });
+    return () => { live = false; };
+  }, []);
   return (
     <button
       type="button"
@@ -32,10 +39,21 @@ export function MuseTrigger({ compact = false }: { compact?: boolean }) {
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
       {!compact && <span className="font-semibold text-[13px]">Muse</span>}
+      {badge && badge.count > 0 && (
+        <span
+          className="mono text-[10px] font-bold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center"
+          style={{ background: badge.high ? "#dc2626" : "#fff", color: badge.high ? "#fff" : "var(--accent)" }}
+          title={`${badge.count} thing${badge.count > 1 ? "s" : ""} need attention`}
+        >
+          {badge.count > 99 ? "99+" : badge.count}
+        </span>
+      )}
     </button>
   );
 }
-const STARTERS = ["help", "my tasks", "production yesterday", "yarn stock", "balance "];
+const STARTERS = ["brief", "scores", "my tasks", "production yesterday", "yarn stock", "balance "];
+/** Last day Muse opened itself, and the urgent count it showed then (so a NEW urgent problem pops it open again). */
+const SEEN = "muse-auto-v1";
 let seq = 0;
 
 export function MuseChat({ inline = false }: { inline?: boolean }) {
@@ -58,7 +76,11 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
   }, []);
   useEffect(() => {
     try { sessionStorage.setItem(KEY, JSON.stringify(msgs.slice(-40))); } catch { /* storage full: keep chatting */ }
-    list.current?.scrollTo({ top: list.current.scrollHeight });
+    // A Muse reply starts at its own top (a long briefing reads from the greeting down).
+    const all = list.current?.querySelectorAll<HTMLElement>("[data-msg]");
+    const last = all?.[all.length - 1];
+    if (last && msgs[msgs.length - 1]?.from === "muse") list.current?.scrollTo({ top: last.offsetTop - 8 });
+    else list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [msgs]);
   useEffect(() => { if (open) box.current?.focus(); }, [open]);
   useEffect(() => {
@@ -66,6 +88,37 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
     const show = () => setOpen(true);
     window.addEventListener(OPEN_EVENT, show);
     return () => window.removeEventListener(OPEN_EVENT, show);
+  }, [inline]);
+  useEffect(() => {
+    const ask = (e: Event) => { setOpen(true); const t = (e as CustomEvent<string>).detail; if (t) void send(t); };
+    window.addEventListener(ASK_EVENT, ask);
+    return () => window.removeEventListener(ASK_EVENT, ask);
+  });
+
+  // Muse speaks first: the first page of the day opens the briefing on its own,
+  // and so does any later page where the urgent count has gone up since.
+  useEffect(() => {
+    if (inline) return;
+    let live = true;
+    loadBrief().then((r) => {
+      if (!live || !r) return;
+      const day = karachiDay();
+      let seen: { day: string; high: number } | null = null;
+      try { seen = JSON.parse(localStorage.getItem(SEEN) ?? "null"); } catch { /* none */ }
+      const firstToday = seen?.day !== day;
+      const moreUrgent = !firstToday && r.high > (seen?.high ?? 0);
+      try { localStorage.setItem(SEEN, JSON.stringify({ day, high: r.high })); } catch { /* storage full */ }
+      if (!firstToday && !moreUrgent) return;
+      // The dashboard already shows the briefing card.
+      if (window.location.pathname === "/") return;
+      if (!r.count && !firstToday) return;
+      setMsgs((m) => [...m, { from: "muse", id: seq++, blocks: [
+        ...(moreUrgent ? [{ t: "text" as const, text: "Something new needs fixing:" }] : []),
+        { t: "brief", b: r.briefing },
+      ] }]);
+      setOpen(true);
+    });
+    return () => { live = false; };
   }, [inline]);
 
   async function send(text: string) {
@@ -115,6 +168,8 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
       );
 
     switch (b.t) {
+      case "brief":
+        return <BriefCard b={b.b} />;
       case "text":
         return <div className="whitespace-pre-wrap">{b.text}</div>;
       case "table":
@@ -202,7 +257,7 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
       <div className="flex items-center justify-between px-3 py-2 bg-[var(--accent)] text-white rounded-t-lg">
         <div>
           <div className="font-semibold text-[14px]">Muse</div>
-          <div className="text-[10px] opacity-80">ERP assistant · reads only, asks before changing anything</div>
+          <div className="text-[10px] opacity-80">Your mill manager · watches the books, asks before changing anything</div>
         </div>
         <div className="flex gap-2 items-center">
           {msgs.length > 0 && <button type="button" className="text-[11px] opacity-80 hover:opacity-100 cursor-pointer" onClick={() => { setMsgs([]); setCards({}); }}>Clear</button>}
@@ -210,20 +265,20 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
         </div>
       </div>
 
-      <div ref={list} className="flex-1 overflow-y-auto p-3 space-y-3 text-[13px]">
+      <div ref={list} className="relative flex-1 overflow-y-auto p-3 space-y-3 text-[13px]">
         {msgs.length === 0 && (
           <div className="text-[var(--muted)]">
-            <div>Assalam o alaikum! Ask me about balances, ledgers, yarn stock, production, vouchers or your tasks.</div>
+            <div>Assalam o alaikum! I keep an eye on the books for you. Type <b>brief</b> for today&apos;s problems and tasks, or ask about balances, ledgers, yarn stock, production or vouchers.</div>
             <div className="mt-1">Type <b>help</b> for examples.</div>
           </div>
         )}
         {msgs.map((m) =>
           m.from === "me" ? (
-            <div key={m.id} className="flex justify-end">
+            <div key={m.id} data-msg className="flex justify-end">
               <div className="bg-[var(--accent)] text-white rounded-lg px-3 py-1.5 max-w-[85%] whitespace-pre-wrap">{m.text}</div>
             </div>
           ) : (
-            <div key={m.id} className="bg-[var(--bg)] rounded-lg px-3 py-2 max-w-[100%] space-y-1">
+            <div key={m.id} data-msg className="bg-[var(--bg)] rounded-lg px-3 py-2 max-w-[100%] space-y-1">
               {m.blocks?.map((b, i) => <div key={i}>{renderBlock(b, `${m.id}:${i}`)}</div>)}
             </div>
           ),

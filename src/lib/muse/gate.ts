@@ -18,14 +18,15 @@ export function museAllowed(s: Session): boolean {
   return museEnabled() && canAccess(s, MUSE_HREF);
 }
 
-// A light per-instance brake on scripted floods; real users never reach it.
+// A light per-instance brake on scripted floods; real users never reach it
+// (each page load also asks for the briefing badge and the page hints).
 const hits = new Map<number, number[]>();
 function tooFast(userId: number): boolean {
   const now = Date.now();
   const recent = (hits.get(userId) ?? []).filter((t) => now - t < 60_000);
   recent.push(now);
   hits.set(userId, recent);
-  return recent.length > 40;
+  return recent.length > 90;
 }
 
 /**

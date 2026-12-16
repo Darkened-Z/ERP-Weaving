@@ -25,7 +25,7 @@ const isExpoToken = (t: string) => /^Expo(nent)?PushToken\[[^\]]+\]$/.test(t);
  * failing push never holds up a save. Phones that uninstalled the app are
  * forgotten.
  */
-export function pushToUsers(userIds: number[], msg: { title: string; body: string; taskId: number }) {
+export function pushToUsers(userIds: number[], msg: { title: string; body: string; taskId?: number }) {
   const ids = Array.from(new Set(userIds));
   if (!ids.length || process.env.DEMO_DB === "1") return;
   after(async () => {
@@ -43,7 +43,7 @@ export function pushToUsers(userIds: number[], msg: { title: string; body: strin
             "Content-Type": "application/json",
             ...(process.env.EXPO_ACCESS_TOKEN ? { Authorization: `Bearer ${process.env.EXPO_ACCESS_TOKEN}` } : {}),
           },
-          body: JSON.stringify(chunk.map((to) => ({ to, title: msg.title, body: msg.body, data: { taskId: msg.taskId }, sound: "default", channelId: "tasks", priority: "high" }))),
+          body: JSON.stringify(chunk.map((to) => ({ to, title: msg.title, body: msg.body, data: msg.taskId ? { taskId: msg.taskId } : { kind: "muse" }, sound: "default", channelId: "tasks", priority: "high" }))),
         });
         const j = (await res.json().catch(() => null)) as { data?: { status: string; details?: { error?: string } }[] } | null;
         const gone = (j?.data ?? []).map((d, k) => (d.details?.error === "DeviceNotRegistered" ? chunk[k] : null)).filter((t): t is string => !!t);

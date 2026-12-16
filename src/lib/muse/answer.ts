@@ -6,6 +6,9 @@ import { FINISHED, ensureTaskTables, isOverdue, isTaskAdmin, statusLabel, visibl
 import { parseWithFixes, type Intent } from "@/lib/muse/parse";
 import { isSlip, nameFit, nameWords } from "@/lib/muse/fuzzy";
 import type { Session } from "@/lib/session-token";
+import { buildBriefing, type Briefing } from "@/lib/muse/briefing";
+import { checksFor, fixStats } from "@/lib/muse/checks";
+import { taskDashboard } from "@/lib/task-dashboard";
 
 /**
  * Muse's answers. Read-only lookups against the ERP's own tables, each behind
@@ -17,6 +20,7 @@ import type { Session } from "@/lib/session-token";
 
 export type MuseBlock =
   | { t: "text"; text: string }
+  | { t: "brief"; b: Briefing }
   | { t: "table"; head: string[]; rows: (string | number)[][]; foot?: (string | number)[]; num?: number[] }
   | { t: "links"; links: { label: string; href: string }[] }
   | { t: "choices"; items: { label: string; ask: string }[] }
@@ -58,6 +62,8 @@ export const HELP: MuseBlock[] = [
       ["assign Ali: check loom 7 tomorrow urgent", "A new task for you to confirm (admins)"],
       ["TSK-12 done  ·  comment TSK-12 parts ordered", "Update a task (you confirm)"],
       ["pay 5000 to sunrise for freight", "A CP draft to enter yourself"],
+      ["brief  ·  problems  ·  aaj ka kaam", "Today's briefing: what needs fixing, cheques due, your tasks"],
+      ["scores", "Team on-time scores and how fast problems get fixed"],
       ["open trial balance", "Find any page"],
     ],
   },
@@ -381,6 +387,39 @@ export function searchMenu(s: Session, q: string, every = false): Item[] {
     .map((x) => x.it);
 }
 
+/* ---------------- manager: scores ---------------- */
+
+async function scores(s: Session, today: string): Promise<MuseBlock[]> {
+  const out: MuseBlock[] = [];
+  if (canAccess(s, HREF.tasks) || canAccess(s, HREF.myTasks)) {
+    const d = await taskDashboard(s.userId, isTaskAdmin(s.roleName));
+    const team = d.team.filter((m) => m.total > 0).sort((a, b) => (b.onTimePct ?? -1) - (a.onTimePct ?? -1));
+    if (team.length) {
+      out.push(text(isTaskAdmin(s.roleName) ? "Team task scores (tasks due in the last 30 days and the next week):" : "Your task score (last 30 days and the next week):"));
+      out.push({
+        t: "table",
+        head: ["Person", "Tasks", "On time", "Late", "Overdue", "On-time %"],
+        rows: team.map((m) => [m.name, m.total, m.onTime, m.late, m.overdue, m.onTimePct == null ? "—" : `${m.onTimePct}%`]),
+        num: [1, 2, 3, 4, 5],
+      });
+    }
+  }
+  const groups = await checksFor(s, today);
+  const areas = await Promise.all(groups.map(async (g) => ({ g, st: await fixStats([g.id], today) })));
+  const all = await fixStats(groups.map((g) => g.id), today);
+  if (areas.length) {
+    out.push(text(`Problems in your areas: ${all.open} open, ${all.fixed7} fixed in the last 7 days${all.avgFixDays != null ? `, ${all.avgFixDays} days on average to fix` : ""}.`));
+    out.push({
+      t: "table",
+      head: ["Area", "Open", "Oldest (days)", "Fixed 7d"],
+      rows: areas.map(({ g, st }) => [g.title, g.items.length, st.oldestDays, st.fixed7]),
+      num: [1, 2, 3],
+    });
+  }
+  if (!out.length) out.push(text("Nothing to score yet: no tasks due and no open problems in your areas."));
+  return out;
+}
+
 /* ---------------- entry ---------------- */
 
 export async function answer(s: Session, input: string, today: string): Promise<MuseBlock[]> {
@@ -400,6 +439,10 @@ async function reply(s: Session, i: Intent, input: string, today: string): Promi
   switch (i.kind) {
     case "help":
       return HELP;
+    case "brief":
+      return [{ t: "brief", b: await buildBriefing(s, today) }];
+    case "scores":
+      return scores(s, today);
     case "balance":
       return canAccess(s, HREF.ledger) ? balance(i.party) : noAccess("the General Ledger");
     case "ledger":
