@@ -106,6 +106,9 @@ export default async function CompanyProfilePage({
               Displayed on chalans, invoices, bills and vouchers
             </p>
           </div>
+          <a href="/settings/company-profile/letterhead" target="_blank" className="btn">
+            Letterhead
+          </a>
         </div>
 
         {!isAdmin && (

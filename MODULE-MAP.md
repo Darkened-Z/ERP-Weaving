@@ -390,6 +390,9 @@ On EDIT, every GL-posting form must **delete old (vtype,vno) rows UNCONDITIONALL
 - Purchase coverage includes edit/delete guards, concurrent sale-versus-purchase changes, and history rollback. Backup tests restore a disposable demo snapshot, preserve blobs/decimals, parse gzip downloads and refuse corrupt, nonempty or remote restore targets.
 - `.github/workflows/regression.yml` runs `Regression tests` on PRs and pushes to main. `npm run build` runs the tests before Next builds, so a failing regression prevents a new Vercel deployment. Making the GitHub check mandatory on main also requires repository-owner administration; the available push credential lacks that permission.
 
+## Company Profile letterhead (`settings/company-profile/letterhead`, owner 2026-12-16)
+- A4 letterhead from the company profile: logo (profile logo, else `BRAND.logo`), name, address + city, phone/email, NTN/GST, double rule; Ref No / Date (today) / To / Subject / body are typeable on the page (contentEditable, nothing saved) and print with it; footer repeats address + phone. "Letterhead" button on Company Profile. Live address set 2026-12-16: G M ABAD, KASHMIR ROAD, NASHSTA CHOWK, NEAR MADNI SIZING WALI GALI (city Faisalabad).
+
 ## Change history (`settings/change-history`, 2026-10-28)
 - ADMIN page shows the latest 200 matching changes, searchable by voucher or user, with actor, Pakistan timestamp and before/after values. Captures creates, edits and deletes for yarn purchase/sale, daily production and knotting, plus knotting mount changes.
 - `src/lib/change-history.ts` records selected business fields in `record_history` in the SAME transaction as each mutation. Failed transactions leave no history; unchanged saves add no duplicate. Passwords, sessions and images are excluded. History starts with deployment, not retrospectively. The additive table/index are created on first use and included automatically in subsequent snapshots.
