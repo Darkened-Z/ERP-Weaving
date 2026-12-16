@@ -175,7 +175,11 @@ export default async function PackiParchiPage({
     .select()
     .from(schema.extGreyConvContract)
     .orderBy(desc(schema.extGreyConvContract.contNo));
-  const convOpts = convContracts.map((c) => ({
+  // Pickers offer RUNNING contracts only; a parchi being edited keeps its own
+  // contract on the list even after that contract was completed or closed.
+  const pickable = (status: string | null, no: string, ...own: (string | null | undefined)[]) =>
+    status === "R" || own.includes(no);
+  const convOpts = convContracts.filter((c) => pickable(c.status, c.contNo, formItem?.convContNo)).map((c) => ({
     value: c.contNo,
     label: c.party ? `${c.contNo} — ${c.party}` : c.contNo,
     filterKey: c.party ?? "",
@@ -240,6 +244,7 @@ export default async function PackiParchiPage({
     { key: "product", label: "Product Code", width: 100 },
     { key: "qty", label: "meter contract", width: 94, align: "right" as const },
     { key: "quality", label: "Quality (read×pick warp×weft)" },
+    { key: "conv", label: "Conv Rate", width: 74, align: "right" as const },
     { key: "rate", label: "Rate", width: 70, align: "right" as const },
     { key: "date", label: "Date", width: 86 },
   ];
@@ -251,18 +256,18 @@ export default async function PackiParchiPage({
     if (!pt && !c.days) return "";
     return pt.includes("DUE") || pt.includes("CRED") || (c.days ?? 0) > 0 ? "DUE" : "CASH";
   };
-  const salContractFindRows = salContracts.map((c) => {
+  const salContractFindRows = salContracts.filter((c) => pickable(c.status, c.contractNo, formItem?.convContNoSale)).map((c) => {
     const con = c.greyCode ? constByCode.get(c.greyCode) : undefined;
     return {
       value: c.contractNo, code: c.contractNo, description: c.party ?? "", filterKey: c.party ?? "",
       cells: { cont: c.contractNo, product: c.greyCode ?? "", qty: fmtN(c.quantityMtr), quality: con ? richConstruction(con) : (c.greyCode ?? ""), rate: fmtN(c.ratePerMtr, 2), term: saleTermText(c), date: c.contractDate ?? "" },
     };
   });
-  const convContractFindRows = convContracts.map((c) => {
+  const convContractFindRows = convContracts.filter((c) => pickable(c.status, c.contNo, formItem?.convContSale2)).map((c) => {
     const con = c.grayQltyCode ? constByCode.get(c.grayQltyCode) : undefined;
     return {
       value: c.contNo, code: c.contNo, description: c.party ?? "", filterKey: c.party ?? "",
-      cells: { cont: c.contNo, product: c.productName ?? "", qty: fmtN(c.qtyMtr), quality: con ? richConstruction(con) : (c.grayQltyCode ?? ""), rate: fmtN(c.grayRatePerMtr, 2), date: c.contDate ?? "" },
+      cells: { cont: c.contNo, product: c.productName ?? "", qty: fmtN(c.qtyMtr), quality: con ? richConstruction(con) : (c.grayQltyCode ?? ""), conv: fmtN(c.convRatePerMtr, 2), rate: fmtN(c.grayRatePerMtr, 2), date: c.contDate ?? "" },
     };
   });
   const salContractMap: Record<string, Record<string, string | number | null>> = Object.fromEntries(
