@@ -117,6 +117,8 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
         { t: "brief", b: r.briefing },
       ] }]);
       setOpen(true);
+      const g = r.briefing.groups.map((x) => `${x.items.length} ${x.title.toLowerCase()}`).join("; ");
+      void fetch("/muse/seen", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: window.location.pathname, summary: `${moreUrgent ? "new urgent problem; " : ""}${g || "all clear"}` }) }).catch(() => {});
     });
     return () => { live = false; };
   }, [inline]);
@@ -128,7 +130,7 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
     setMsgs((m) => [...m, { from: "me", text: t, id: seq++ }]);
     setBusy(true);
     try {
-      const r = await fetch("/muse/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: t }) });
+      const r = await fetch("/muse/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: t, path: window.location.pathname }) });
       const j = (await r.json().catch(() => ({}))) as { blocks?: MuseBlock[]; error?: string };
       setMsgs((m) => [...m, { from: "muse", id: seq++, blocks: j.blocks ?? [{ t: "text", text: j.error ?? "Something went wrong — try again." }] }]);
     } catch {
@@ -269,7 +271,7 @@ export function MuseChat({ inline = false }: { inline?: boolean }) {
         {msgs.length === 0 && (
           <div className="text-[var(--muted)]">
             <div>Assalam o alaikum! I keep an eye on the books for you. Type <b>brief</b> for today&apos;s problems and tasks, or ask about balances, ledgers, yarn stock, production or vouchers.</div>
-            <div className="mt-1">Type <b>help</b> for examples.</div>
+            <div className="mt-1">Type <b>help</b> for examples. Messages are kept in the Muse Log, which admins can read.</div>
           </div>
         )}
         {msgs.map((m) =>

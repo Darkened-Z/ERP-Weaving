@@ -5,6 +5,7 @@ import { json } from "@/lib/mobile-api";
 import { museAllowed } from "@/lib/muse/gate";
 import { buildBriefing, briefingPush } from "@/lib/muse/briefing";
 import { pushToUsers } from "@/lib/task-push";
+import { logMuse } from "@/lib/muse/log";
 import { ensureTaskTables } from "@/lib/tasks";
 import { today } from "@/lib/time";
 
@@ -39,6 +40,7 @@ export async function GET(req: Request) {
     const msg = briefingPush(await buildBriefing(who, day));
     if (!msg) continue;
     pushToUsers([u.id], msg);
+    logMuse(who, { kind: "push", text: msg.title, reply: msg.body });
     sent++;
   }
   return json({ ok: true, users: users.length, sent });

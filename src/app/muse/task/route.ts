@@ -5,10 +5,14 @@ import { canAccess } from "@/lib/nav";
 import { museRequest } from "@/lib/muse/gate";
 import { ensureTaskTables, isTaskAdmin, statusLabel, visibleTaskIds } from "@/lib/tasks";
 import { addTaskComment, createTask, setTaskStatus } from "@/lib/task-actions";
+import { logMuse } from "@/lib/muse/log";
+import type { Session } from "@/lib/session-token";
 
 export const dynamic = "force-dynamic";
 
 const reply = (ok: boolean, message: string, href?: string, status = 200) => NextResponse.json({ ok, message, href }, { status });
+const what = (b: Record<string, unknown> | null) =>
+  b?.action === "create" ? `create “${String(b.title ?? "")}”` : b?.action === "update" ? `update task #${String(b.taskId ?? "")}${b.status ? ` → ${String(b.status)}` : ""}${b.comment ? ` comment “${String(b.comment)}”` : ""}` : "unknown";
 
 /**
  * The only writes Muse makes, and only after the user pressed Confirm on its
@@ -21,6 +25,13 @@ export async function POST(req: Request) {
   if (!canAccess(s, "/tasks") && !canAccess(s, "/my-tasks")) return reply(false, "You don't have access to tasks.", undefined, 403);
   await ensureTaskTables();
   const b = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const res = await act(s, b);
+  const j = (await res.clone().json().catch(() => ({}))) as { ok?: boolean; message?: string };
+  logMuse(s, { kind: "task", text: what(b), intent: String(b?.action ?? ""), reply: j.message ?? "", ok: !!j.ok });
+  return res;
+}
+
+async function act(s: Session, b: Record<string, unknown> | null): Promise<NextResponse> {
 
   if (b?.action === "create") {
     const r = await createTask(s, {

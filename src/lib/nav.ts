@@ -261,6 +261,7 @@ export const SECTIONS = [
       { href: "/settings/locking", label: "System Locking", key: "locking" },
       { href: "/settings/backup", label: "Daily Backup", key: "backup" },
       { href: "/settings/change-history", label: "Change History", key: "change-history" },
+      { href: "/settings/muse-log", label: "Muse Log", key: "muse-log" },
     ],
   },
 ];

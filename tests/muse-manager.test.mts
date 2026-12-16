@@ -67,3 +67,15 @@ test("briefing + push text + chat answer", async () => {
   const sc = await answer(clerk, "scores", T);
   assert.ok(sc.length > 0);
 });
+
+test("usage log: summary, misses, and a written row", async () => {
+  const { logMuse, summariseReply, isMiss, ensureMuseLog } = await import("../src/lib/muse/log");
+  const blocks = await answer(admin, "zzqx frobnicate", T);
+  assert.ok(isMiss(blocks), JSON.stringify(blocks));
+  assert.match(summariseReply([{ t: "table", head: ["A", "B"], rows: [[1, 2]] }]), /table: 1 row/);
+  await ensureMuseLog();
+  logMuse(admin, { kind: "ask", text: "balance noor", intent: "balance", reply: "x", ms: 12 });
+  await new Promise((r) => setTimeout(r, 200));
+  const [row] = await db.all<{ n: number }>(sql`SELECT count(*) n FROM muse_log WHERE login = 'demo' AND text = 'balance noor'`);
+  assert.equal(Number(row.n), 1);
+});
