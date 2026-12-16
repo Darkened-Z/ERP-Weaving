@@ -29,6 +29,54 @@ async function advanceLines(asOf: string): Promise<AdvanceLedgerLine[]> {
   return rows.map((r) => ({ fyCode: r.fy, vno: n(r.vno), srno: n(r.srno), accCode: r.acc, chqNo: r.chq, chqDate: r.chqDate, trnType: r.trn, debit: n(r.dr), credit: n(r.cr) }));
 }
 
+/* ---------------- accrued expenses (3.04 ACCRUED LIABILITIES: salaries, WAPDA, gas, rent…) ---------------- */
+
+type AccrualLine = { code: string; name: string; vtype: string; vno: number; vdate: string; dr: number; cr: number };
+
+async function accrualLines(): Promise<AccrualLine[]> {
+  const rows = await db.all<{ code: string; name: string | null; vtype: string; vno: number; vdate: string; dr: number; cr: number }>(sql`
+    SELECT d.acc_code code, c.description name, d.vtype, d.vno, m.vdate, coalesce(d.debit,0) dr, coalesce(d.credit,0) cr
+    FROM trans_detail d JOIN trans_main m ON m.fy_code = d.fy_code AND m.vtype = d.vtype AND m.vno = d.vno
+    LEFT JOIN chart_of_accounts c ON c.code = d.acc_code
+    WHERE d.acc_code LIKE '3.04.%' AND m.vtype <> 'OPN'
+    ORDER BY d.acc_code, m.vdate, d.vno`);
+  return rows.map((r) => ({ code: r.code, name: r.name ?? r.code, vtype: r.vtype, vno: n(r.vno), vdate: r.vdate, dr: n(r.dr), cr: n(r.cr) }));
+}
+const byAccount = (lines: AccrualLine[]) => {
+  const m = new Map<string, AccrualLine[]>();
+  for (const l of lines) (m.get(l.code) ?? m.set(l.code, []).get(l.code)!).push(l);
+  return m;
+};
+const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthName = (ym: string) => `${MONTH[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+const shiftMonth = (ym: string, k: number) => {
+  const d = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + k, 1));
+  return d.toISOString().slice(0, 7);
+};
+/** Accruals are booked by JV within the first 5 days of the month they are due in. */
+const ACCRUAL_GRACE_DAY = 5;
+
+/**
+ * Months that should carry an accrual JV but don't. An account's style comes
+ * from its own JVs: booked late in the month (salaries, WAPDA: 30th/31st) =
+ * that month's bill, due by the 5th of the next; booked early (rent: 1st) =
+ * due by the 5th of the same month. Only accounts that were accrued by JV at
+ * least once are checked, and only from their first accrual on.
+ */
+export function missingAccrualMonths(lines: { vtype: string; vdate: string; cr: number }[], today: string): string[] {
+  const jv = lines.filter((l) => l.vtype === "JV" && l.cr > 0);
+  if (!jv.length) return [];
+  const last = jv[jv.length - 1];
+  const monthEnd = Number(last.vdate.slice(8, 10)) >= 20;
+  const thisMonth = today.slice(0, 7);
+  const pastGrace = Number(today.slice(8, 10)) > ACCRUAL_GRACE_DAY;
+  const due = monthEnd ? shiftMonth(thisMonth, pastGrace ? -1 : -2) : shiftMonth(thisMonth, pastGrace ? 0 : -1);
+  const have = new Set(jv.map((l) => l.vdate.slice(0, 7)));
+  const missing: string[] = [];
+  for (let ym = jv[0].vdate.slice(0, 7); ym <= due; ym = shiftMonth(ym, 1)) if (!have.has(ym)) missing.push(ym);
+  return missing;
+}
+
 export const CHECKS: Check[] = [
   {
     id: "gl_unbalanced",
@@ -171,6 +219,71 @@ export const CHECKS: Check[] = [
         SELECT m.id, m.vno, m.fy_code fy, m.vdate FROM trans_main m JOIN fiscal_years f ON f.code = m.fy_code
         WHERE m.vtype = 'JV' AND (m.vdate < f.start_date OR m.vdate > f.end_date)`);
       return rows.map((r) => ({ key: String(r.id), label: `JV-${r.vno} dated ${r.vdate} is in FY ${r.fy}`, href: `/finance/jv?id=${r.id}&fy=${encodeURIComponent(r.fy)}` }));
+    },
+  },
+  {
+    id: "accrual_missing",
+    title: "Monthly accruals not booked (salaries, utility bills, rent…)",
+    severity: "high",
+    page: "/finance/jv",
+    advice: "Book the month's accrual JV: Dr the expense / Cr the accrued account, for the bill or salary amount.",
+    run: async (today) => {
+      const out: Omit<IssueItem, "days">[] = [];
+      for (const [code, lines] of byAccount(await accrualLines())) {
+        const missing = missingAccrualMonths(lines, today);
+        if (missing.length) out.push({ key: code, label: `${lines[0].name} — ${missing.map(monthName).join(", ")} not accrued`, href: `/ledger?account=${encodeURIComponent(code)}` });
+      }
+      return out;
+    },
+  },
+  {
+    id: "accrual_overpaid",
+    title: "Accrued accounts paid more than was accrued",
+    severity: "medium",
+    page: "/ledger",
+    advice: "Payments went out with no accrual behind them, so the expense is missing from the books. Book the accrual JV for those months.",
+    run: async (today) => {
+      const out: Omit<IssueItem, "days">[] = [];
+      for (const [code, lines] of byAccount(await accrualLines())) {
+        // A missing month is already its own item; payments before the first accrual are go-live carry-over.
+        if (missingAccrualMonths(lines, today).length) continue;
+        const first = lines.findIndex((l) => l.cr > 0);
+        const bal = Math.round(lines.slice(Math.max(first, 0)).reduce((a, l) => a + l.cr - l.dr, 0));
+        if (bal <= -1) out.push({ key: code, label: `${lines[0].name} — ${fmtMoney(-bal)} paid beyond the accruals`, href: `/ledger?account=${encodeURIComponent(code)}` });
+      }
+      return out;
+    },
+  },
+  {
+    id: "accrual_unpaid",
+    title: "Accrued bills / salaries still unpaid after 35 days",
+    severity: "medium",
+    page: "/ledger",
+    advice: "Pay it, or check whether the accrual was booked twice.",
+    run: async (today) => {
+      const out: Omit<IssueItem, "days">[] = [];
+      const cutoff = addDays(today, -35);
+      for (const [code, lines] of byAccount(await accrualLines())) {
+        // FIFO: payments clear the oldest accruals first.
+        const open: { date: string; left: number }[] = [];
+        let credit = 0;
+        for (const l of lines) {
+          if (l.cr > 0) open.push({ date: l.vdate, left: l.cr });
+          let pay = l.dr;
+          while (pay > 0.005 && open.length) {
+            const take = Math.min(pay, open[0].left);
+            open[0].left -= take; pay -= take;
+            if (open[0].left <= 0.005) open.shift();
+          }
+          credit += pay;
+        }
+        const old = open.filter((o) => o.date < cutoff && o.left >= 1);
+        if (old.length && credit < 0.005) {
+          const amt = old.reduce((a, o) => a + o.left, 0);
+          out.push({ key: code, label: `${lines[0].name} — ${fmtMoney(amt)} accrued ${old[0].date}, not paid`, href: `/ledger?account=${encodeURIComponent(code)}` });
+        }
+      }
+      return out;
     },
   },
   {

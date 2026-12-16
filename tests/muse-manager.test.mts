@@ -79,3 +79,16 @@ test("usage log: summary, misses, and a written row", async () => {
   const [row] = await db.all<{ n: number }>(sql`SELECT count(*) n FROM muse_log WHERE login = 'demo' AND text = 'balance noor'`);
   assert.equal(Number(row.n), 1);
 });
+
+test("accruals: month-end and month-start accounts, grace to the 5th", async () => {
+  const { missingAccrualMonths } = await import("../src/lib/muse/checks.ts");
+  const jv = (vdate: string) => ({ vtype: "JV", vdate, cr: 100 });
+  const pay = (vdate: string) => ({ vtype: "CP", vdate, cr: 0 });
+  const salary = [jv("2026-09-30"), pay("2026-10-06"), jv("2026-10-31"), pay("2026-11-07")];
+  assert.deepEqual(missingAccrualMonths(salary, "2026-12-03"), []);
+  assert.deepEqual(missingAccrualMonths(salary, "2026-12-16"), ["2026-11"]);
+  const rent = [jv("2026-11-01"), pay("2026-11-11")];
+  assert.deepEqual(missingAccrualMonths(rent, "2026-12-04"), []);
+  assert.deepEqual(missingAccrualMonths(rent, "2026-12-16"), ["2026-12"]);
+  assert.deepEqual(missingAccrualMonths([pay("2026-10-05")], "2026-12-16"), []);
+});
