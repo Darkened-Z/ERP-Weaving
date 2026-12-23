@@ -129,3 +129,23 @@ test("unknown account code: entries + nearest parent", async () => {
   assert.match(all, /not in the Chart of Accounts/);
   assert.match(all, /JV-990001/);
 });
+
+test("another instance's result is reused instead of running the checks again", async () => {
+  const day = "2026-10-25";
+  const marker = [{ id: "coa_missing", title: "from another instance", severity: "high", page: "/accounts", advice: "", items: [] }];
+  await allChecks("2026-10-24");
+  await db.run(sql`UPDATE muse_cache SET day = ${day}, at = ${Date.now()}, results = ${JSON.stringify(marker)} WHERE id = 1`);
+  assert.deepEqual(await allChecks(day), marker);
+  await db.run(sql`UPDATE muse_cache SET day = '2026-10-26', at = ${Date.now() - 11 * 60_000} WHERE id = 1`);
+  assert.equal((await allChecks("2026-10-26")).length, CHECKS.length, "an expired result is not reused");
+});
+
+test("page hint for the open record drops off once it is fixed", async () => {
+  const day = "2026-10-27", page = "/external/yarn/sale";
+  const [v] = await db.all<{ id: number }>(sql`SELECT id FROM ext_yarn_sal_voucher ORDER BY id LIMIT 1`);
+  const flagged = async () => (await checksForPage(admin, page, day, String(v.id))).flatMap((c) => c.items).some((it) => it.key === String(v.id));
+  await db.run(sql`INSERT INTO ext_yarn_sal_voucher_line (voucher_id, remarks) VALUES (${v.id}, 'zz-only-remark')`);
+  assert.ok(await flagged());
+  await db.run(sql`DELETE FROM ext_yarn_sal_voucher_line WHERE remarks = 'zz-only-remark'`);
+  assert.ok(!(await flagged()));
+});

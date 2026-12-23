@@ -10,6 +10,10 @@ import { fmtMoney } from "@/lib/form";
  * 2026-12-16). Each check names the page it belongs to; a user only sees the
  * checks whose page their menu opens (`canAccess`). Every item carries the
  * href of the record to fix, which is also how page hints find "this record".
+ *
+ * Turso bills every row a query visits, and these run on ordinary page loads:
+ * scan a table once per check, never once per row (no correlated subquery
+ * without an index on it). Results are shared through `muse_cache`.
  */
 
 export type Severity = "high" | "medium" | "low";
@@ -25,7 +29,7 @@ async function advanceLines(asOf: string): Promise<AdvanceLedgerLine[]> {
   const rows = await db.all<{ fy: string; vno: number; srno: number; acc: string; chq: string | null; chqDate: string | null; trn: string | null; dr: number; cr: number }>(sql`
     SELECT d.fy_code fy, d.vno, d.srno, d.acc_code acc, d.chq_no chq, d.chq_date chqDate, m.trn_type trn, coalesce(d.debit,0) dr, coalesce(d.credit,0) cr
     FROM trans_detail d JOIN trans_main m ON m.fy_code = d.fy_code AND m.vtype = d.vtype AND m.vno = d.vno
-    WHERE d.vtype = 'ADV' AND d.acc_code LIKE '1.01.15.03.%' AND m.vdate <= ${asOf}`);
+    WHERE d.vtype = 'ADV' AND d.acc_code >= '1.01.15.03.' AND d.acc_code < '1.01.15.03/' AND m.vdate <= ${asOf}`);
   return rows.map((r) => ({ fyCode: r.fy, vno: n(r.vno), srno: n(r.srno), accCode: r.acc, chqNo: r.chq, chqDate: r.chqDate, trnType: r.trn, debit: n(r.dr), credit: n(r.cr) }));
 }
 
@@ -38,7 +42,7 @@ async function accrualLines(): Promise<AccrualLine[]> {
     SELECT d.acc_code code, c.description name, d.vtype, d.vno, m.vdate, coalesce(d.debit,0) dr, coalesce(d.credit,0) cr
     FROM trans_detail d JOIN trans_main m ON m.fy_code = d.fy_code AND m.vtype = d.vtype AND m.vno = d.vno
     LEFT JOIN chart_of_accounts c ON c.code = d.acc_code
-    WHERE d.acc_code LIKE '3.04.%' AND m.vtype <> 'OPN'
+    WHERE d.acc_code >= '3.04.' AND d.acc_code < '3.04/' AND m.vtype <> 'OPN'
     ORDER BY d.acc_code, m.vdate, d.vno`);
   return rows.map((r) => ({ code: r.code, name: r.name ?? r.code, vtype: r.vtype, vno: n(r.vno), vdate: r.vdate, dr: n(r.dr), cr: n(r.cr) }));
 }
@@ -115,7 +119,7 @@ export const CHECKS: Check[] = [
         SELECT w.id, w.lv_no lv, (SELECT min(l.set_no) FROM int_warped_beam_receiving_line l WHERE l.receiving_id = w.id) "set",
           w.beam_receiving_from "from", w.bm_sale_party sale, coalesce(w.total_amount,0) amt
         FROM int_warped_beam_receiving w
-        WHERE NOT EXISTS (SELECT 1 FROM trans_main t WHERE t.vtype = 'EXT' AND t.vno = w.lv_no)
+        WHERE w.lv_no IS NULL OR w.lv_no NOT IN (SELECT vno FROM trans_main WHERE vtype = 'EXT')
         ORDER BY w.v_date DESC, w.id DESC`);
       return rows.map((r) => {
         const missing = [!s(r.from).trim() && "sizing party", !s(r.sale).trim() && "Bm Sale Party", n(r.amt) <= 0 && "grid amount"].filter(Boolean);
@@ -132,7 +136,7 @@ export const CHECKS: Check[] = [
     run: async () => {
       const rows = await db.all<{ id: number; vno: string }>(sql`
         SELECT p.id, p.v_no vno FROM ext_packi_parchi p
-        WHERE trim(coalesce(p.sale_party,'')) <> '' AND NOT EXISTS (SELECT 1 FROM trans_main t WHERE t.vtype = 'GPV' AND t.vno = CAST(substr(p.v_no, 4) AS INTEGER))`);
+        WHERE trim(coalesce(p.sale_party,'')) <> '' AND (p.v_no IS NULL OR CAST(substr(p.v_no, 4) AS INTEGER) NOT IN (SELECT vno FROM trans_main WHERE vtype = 'GPV'))`);
       return rows.map((r) => ({ key: String(r.id), label: `${r.vno} has no GPV posting`, href: `/external/grey/packi-parchi?id=${r.id}` }));
     },
   },
@@ -145,7 +149,7 @@ export const CHECKS: Check[] = [
     run: async () => {
       const rows = await db.all<{ id: number; vno: string; lno: number }>(sql`
         SELECT g.id, g.v_no vno, g.l_no lno FROM int_grey_despatch g
-        WHERE coalesce(g.amt_tot, g.amnt, 0) > 0 AND NOT EXISTS (SELECT 1 FROM trans_main t WHERE t.vtype = 'GDP' AND t.vno = g.l_no)`);
+        WHERE coalesce(g.amt_tot, g.amnt, 0) > 0 AND (g.l_no IS NULL OR g.l_no NOT IN (SELECT vno FROM trans_main WHERE vtype = 'GDP'))`);
       return rows.map((r) => ({ key: String(r.id), label: `${r.vno} (L.No ${r.lno}) has no GDP posting`, href: `/inventory/grey-despatch?id=${r.id}` }));
     },
   },
@@ -184,10 +188,12 @@ export const CHECKS: Check[] = [
     run: async (today) => {
       const cutoff = addDays(today, -3);
       const rows = await db.all<{ shed: string; loom: number; beam: string; last: string | null }>(sql`
-        SELECT l.shed, l.loom_no loom, l.current_beam beam,
-          (SELECT max(p.v_date) FROM int_daily_production_set ps JOIN int_daily_production p ON p.id = ps.production_id
-            WHERE p.shed_no = l.shed AND ps.loom_no = l.loom_no) last
-        FROM looms l WHERE trim(coalesce(l.current_beam,'')) <> ''`);
+        SELECT l.shed, l.loom_no loom, l.current_beam beam, x.last
+        FROM looms l LEFT JOIN (
+          SELECT p.shed_no, ps.loom_no, max(p.v_date) last FROM int_daily_production_set ps
+          JOIN int_daily_production p ON p.id = ps.production_id GROUP BY p.shed_no, ps.loom_no
+        ) x ON x.shed_no = l.shed AND x.loom_no = l.loom_no
+        WHERE trim(coalesce(l.current_beam,'')) <> ''`);
       return rows
         .filter((r) => s(r.last) < cutoff)
         .sort((a, b) => s(a.last).localeCompare(s(b.last)))
@@ -351,41 +357,86 @@ function ensureIssueLog(): Promise<void> {
   return logReady;
 }
 
-/** Records what is open now, re-opens what came back, and stamps what disappeared as fixed today. */
+/** Records what is open now, re-opens what came back, and stamps what disappeared as fixed today. Writes only what changed. */
 async function recordIssues(results: CheckResult[], today: string): Promise<Map<string, string>> {
   await ensureIssueLog();
+  const rows = await db.all<{ key: string; check_id: string; label: string; href: string | null; first_seen: string; last_seen: string }>(
+    sql`SELECT key, check_id, label, href, first_seen, last_seen FROM muse_issues WHERE resolved_on IS NULL`);
+  const logged = new Map(rows.map((r) => [r.key, r]));
+  const since = new Map<string, string>();
   for (const r of results) {
+    const open = new Set<string>();
     for (const it of r.items) {
-      await db.run(sql`INSERT INTO muse_issues (key, check_id, label, href, first_seen, last_seen) VALUES (${`${r.id}:${it.key}`}, ${r.id}, ${it.label}, ${it.href}, ${today}, ${today})
+      const key = `${r.id}:${it.key}`;
+      open.add(key);
+      const was = logged.get(key);
+      since.set(key, was?.first_seen ?? today);
+      if (was && was.label === it.label && was.href === it.href && was.last_seen === today) continue;
+      await db.run(sql`INSERT INTO muse_issues (key, check_id, label, href, first_seen, last_seen) VALUES (${key}, ${r.id}, ${it.label}, ${it.href}, ${today}, ${today})
         ON CONFLICT(key) DO UPDATE SET label = excluded.label, href = excluded.href, last_seen = excluded.last_seen,
           first_seen = CASE WHEN muse_issues.resolved_on IS NULL THEN muse_issues.first_seen ELSE excluded.first_seen END, resolved_on = NULL`);
     }
     if (r.items.length >= ITEM_CAP) continue;
-    const open = r.items.map((it) => `${r.id}:${it.key}`);
-    await db.run(open.length
-      ? sql`UPDATE muse_issues SET resolved_on = ${today} WHERE check_id = ${r.id} AND resolved_on IS NULL AND key NOT IN (${sql.join(open.map((k) => sql`${k}`), sql`, `)})`
-      : sql`UPDATE muse_issues SET resolved_on = ${today} WHERE check_id = ${r.id} AND resolved_on IS NULL`);
+    for (const was of rows) {
+      if (was.check_id === r.id && !open.has(was.key)) await db.run(sql`UPDATE muse_issues SET resolved_on = ${today} WHERE key = ${was.key}`);
+    }
   }
-  const rows = await db.all<{ key: string; first_seen: string }>(sql`SELECT key, first_seen FROM muse_issues WHERE resolved_on IS NULL`);
-  return new Map(rows.map((x) => [x.key, x.first_seen]));
+  return since;
 }
 
 const dayDiff = (from: string, to: string) => Math.max(0, Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000));
 
 /* ---------------- running them ---------------- */
 
-const TTL = 3 * 60_000;
-let cache: { at: number; day: string; results: CheckResult[] } | null = null;
+const TTL = 10 * 60_000;
+type Snapshot = { at: number; day: string; results: CheckResult[] };
+let cache: Snapshot | null = null;
 let inflight: Promise<CheckResult[]> | null = null;
+const usable = (c: Snapshot | null, day: string) => !!c && c.day === day && Date.now() - c.at < TTL;
+
+let cacheReady: Promise<void> | null = null;
+function ensureSharedCache(): Promise<void> {
+  cacheReady ??= db
+    .run(sql`CREATE TABLE IF NOT EXISTS muse_cache (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER NOT NULL, day TEXT NOT NULL, results TEXT NOT NULL)`)
+    .then(() => undefined)
+    .catch((e) => { cacheReady = null; throw e; });
+  return cacheReady;
+}
+
+async function readShared(): Promise<Snapshot | null> {
+  try {
+    await ensureSharedCache();
+    const [row] = await db.all<{ at: number; day: string; results: string }>(sql`SELECT at, day, results FROM muse_cache WHERE id = 1`);
+    return row ? { at: n(row.at), day: row.day, results: JSON.parse(row.results) as CheckResult[] } : null;
+  } catch (e) {
+    console.error("muse cache read failed", e);
+    return null;
+  }
+}
+
+async function writeShared(c: Snapshot): Promise<void> {
+  try {
+    await ensureSharedCache();
+    await db.run(sql`INSERT INTO muse_cache (id, at, day, results) VALUES (1, ${c.at}, ${c.day}, ${JSON.stringify(c.results)})
+      ON CONFLICT(id) DO UPDATE SET at = excluded.at, day = excluded.day, results = excluded.results`);
+  } catch (e) {
+    console.error("muse cache write failed", e);
+  }
+}
 
 /**
- * Every check for the whole mill, at most once every 3 minutes per server
- * instance (the briefing is opened on many pages). Page hints use `checksForPage`,
- * which is always fresh so a fix shows the moment the record is saved.
+ * Every check for the whole mill, at most once every 10 minutes across ALL
+ * server instances: the result sits in `muse_cache`, because each Vercel
+ * instance starts with empty memory and used to re-run everything itself.
  */
 export async function allChecks(today: string): Promise<CheckResult[]> {
-  if (cache && cache.day === today && Date.now() - cache.at < TTL) return cache.results;
+  if (usable(cache, today)) return cache!.results;
   inflight ??= (async () => {
+    const shared = await readShared();
+    if (usable(shared, today)) {
+      cache = shared;
+      return shared!.results;
+    }
     const results = (await Promise.all(CHECKS.map((c) => runOne(c, today)))).filter((r): r is CheckResult => !!r);
     try {
       const since = await recordIssues(results, today);
@@ -397,6 +448,7 @@ export async function allChecks(today: string): Promise<CheckResult[]> {
       console.error("muse issue log failed", e);
     }
     cache = { at: Date.now(), day: today, results };
+    if (results.length === CHECKS.length) await writeShared(cache);
     return results;
   })().finally(() => { inflight = null; });
   return inflight;
@@ -409,10 +461,19 @@ export async function checksFor(who: Who, today: string): Promise<CheckResult[]>
   return (await allChecks(today)).filter((r) => r.items.length && canAccess(who, r.page));
 }
 
-/** Fresh run of the checks that belong to one page (live hints). */
-export async function checksForPage(who: Who, pathname: string, today: string): Promise<CheckResult[]> {
-  const mine = CHECKS.filter((c) => c.page === pathname && canAccess(who, c.page));
-  return (await Promise.all(mine.map((c) => runOne(c, today)))).filter((r): r is CheckResult => !!r && r.items.length > 0);
+const isRecord = (it: IssueItem, id: string) => new URL(it.href, "http://x").searchParams.get("id") === id;
+
+/**
+ * The checks that belong to one page (live hints), from the shared result.
+ * Only when the open record is on that list are its checks run again, so the
+ * hint still drops off the moment the record is fixed and saved.
+ */
+export async function checksForPage(who: Who, pathname: string, today: string, recordId?: string | null): Promise<CheckResult[]> {
+  if (!CHECKS.some((c) => c.page === pathname) || !canAccess(who, pathname)) return [];
+  const mine = (await allChecks(today)).filter((r) => r.page === pathname && r.items.length);
+  if (!recordId) return mine;
+  const now = await Promise.all(mine.map((r) => (r.items.some((it) => isRecord(it, recordId)) ? runOne(CHECKS.find((c) => c.id === r.id)!, today) : r)));
+  return now.filter((r): r is CheckResult => !!r && r.items.length > 0);
 }
 
 export type FixStats = { fixed7: number; open: number; oldestDays: number; avgFixDays: number | null };
