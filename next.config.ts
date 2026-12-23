@@ -21,6 +21,8 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      // Moved off Vercel 2026-12-23: the old address only forwards, its database is closed.
+      { source: "/:path*", has: [{ type: "host", value: "sk-mills.vercel.app" }], destination: "https://skmills.goxx.app/:path*", permanent: false },
       { source: "/external/reports/fabric-production-stock", destination: "/external/reports/grey-conv-sale-avg", permanent: true },
       { source: "/contracts", destination: "/external/reports/grey-conv-sale-avg", permanent: true },
     ];
