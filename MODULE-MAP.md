@@ -12,7 +12,7 @@ Client-facing summaries are Roman Urdu; the freelancer works in English. Demo de
 
 ## Shared building blocks (use these; don't re-implement per page)
 
-**Production moved to `gym-vps` (2026-12-23):** https://skmills.goxx.app, own libSQL database, nightly Google Drive backup, deployed by `deploy-vps.sh` and NOT by `git push` (see DEPLOY.md). sk-mills.vercel.app only forwards. The Muse morning push has no scheduler (the Vercel cron never had a `CRON_SECRET`).
+**Production moved to `gym-vps` (2026-12-23):** https://skmills.goxx.app, own libSQL database, nightly Google Drive backup, deployed by `deploy-vps.sh` and NOT by `git push` (see `DEPLOY.md` one folder up, outside git). sk-mills.vercel.app only forwards. **Muse is OFF in production since 2026-12-24** (`MUSE=0`; every Muse route refuses, no checks run); the demo keeps it. The Muse morning push has no scheduler (the Vercel cron never had a `CRON_SECRET`).
 
 **Vercel setup, now demo only (2026-10-25):** production (sk-mills.vercel.app) and the public demo (erp-weaving.vercel.app) both live in the Vercel account **darkenedz1** (free Hobby) and both build from **darkenedZ1/SK-Mills** (`skmills` remote) on every push to `main` — same code, different project settings (the demo has DEMO_DB=1 and its own SESSION_SECRET). Hobby only auto-deploys commits authored by the account owner, so this repo's local git identity is **darkenedZ1** (`git config user.name/user.email`, GitHub noreply address). Push: `git push skmills main` (plus `origin` / `demo` as mirrors). Fallback if Git deploys ever fail: `bash D:/Softwares/Weaving/deploy-skmills.sh` (outside the repo) deploys production from a clean `git archive` with the darkenedz1 CLI.
 
