@@ -4,6 +4,7 @@ import { ExcelExportButton } from "@/components/excel-export-button";
 import { DateBox } from "@/components/date-box";
 import { loadFabricBilling, shedList } from "@/lib/fabric-billing";
 import { today } from "@/lib/time";
+import { ProductionDetail } from "./production-detail";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ function prevMonth(d: string) {
 export default async function FabricProductionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string; party?: string; shed?: string | string[]; loom?: string; status?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; party?: string; shed?: string | string[]; loom?: string; status?: string; cont?: string }>;
 }) {
   const p = await searchParams;
   const now = today();
@@ -49,12 +50,13 @@ export default async function FabricProductionPage({
   const { production: totProd, amount: totAmt, pick: avgPick, ratePerPick: avgRpp, rate: avgRate } = totals;
 
   const prev = prevMonth(now);
-  const q = (f: string, t: string) => {
+  const q = (f: string, t: string, cont?: string) => {
     const u = new URLSearchParams({ from: f, to: t });
     if (partyQ) u.set("party", partyQ);
     for (const x of shedQ) u.append("shed", x);
     if (Number.isFinite(loomQ)) u.set("loom", String(loomQ));
     if (statusQ) u.set("status", statusQ);
+    if (cont) u.set("cont", cont);
     return "?" + u.toString();
   };
   const filterNote = [
@@ -63,6 +65,21 @@ export default async function FabricProductionPage({
     statusQ === "R" ? "Running" : statusQ === "C" ? "Completed" : "",
     partyQ,
   ].filter(Boolean).join(" · ");
+
+  const contQ = p.cont?.trim();
+  if (contQ) {
+    return (
+      <Shell active="w-fabric-production">
+        <ProductionDetail
+          filter={{ from, to, sheds: shedQ, loom: loomQ }}
+          contNo={contQ}
+          row={rows.find((r) => r.contNo === contQ)}
+          note={filterNote}
+          back={q(from, to)}
+        />
+      </Shell>
+    );
+  }
 
   return (
     <Shell active="w-fabric-production">
@@ -172,6 +189,7 @@ export default async function FabricProductionPage({
           <a href={q(prev.from, prev.to)} className="btn btn-outline btn-sm">Last Month</a>
         </div>
 
+        {rows.length > 0 && <p className="text-[12px] text-[var(--muted)] mb-2 no-print">Press a Production figure to see the thans in it.</p>}
         <div className="overflow-x-auto mb-8">
           <table>
             <thead>
@@ -200,7 +218,9 @@ export default async function FabricProductionPage({
                     </td>
                     <td className="mono">{r.contNo}</td>
                     <td className="mono">{r.designNo || "—"}</td>
-                    <td className="mono text-right">{mtr(r.production)}</td>
+                    <td className="mono text-right">
+                      <a href={q(from, to, r.contNo)} className="inline-block py-2 -my-2 font-semibold underline underline-offset-4" title="See every than in this total">{mtr(r.production)}</a>
+                    </td>
                     <td className="mono text-right">{dec(r.pick, 2)}</td>
                     <td className="mono text-right">{dec(r.ratePerPick, 4)}</td>
                     <td className="mono text-right">{dec(r.rate, 2)}</td>

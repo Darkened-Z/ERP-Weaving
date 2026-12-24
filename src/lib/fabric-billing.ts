@@ -37,12 +37,44 @@ export async function shedList() {
   );
 }
 
-export async function loadFabricBilling(f: BillingFilter) {
+const contractNo = sql<string | null>`coalesce(nullif(${schema.intDailyProductionSet.contNo}, ''), ${schema.beams.contractNo})`;
+
+function productionConds(f: BillingFilter): SQL[] {
   const conds: SQL[] = [gte(schema.intDailyProduction.vDate, f.from), lte(schema.intDailyProduction.vDate, f.to)];
   if (f.sheds.length) conds.push(inArray(schema.intDailyProduction.shedNo, f.sheds));
   if (f.loom != null && Number.isFinite(f.loom)) conds.push(eq(schema.intDailyProductionSet.loomNo, f.loom));
+  return conds;
+}
 
-  const contractNo = sql<string | null>`coalesce(nullif(${schema.intDailyProductionSet.contNo}, ''), ${schema.beams.contractNo})`;
+/** Shown where the production has no contract; also its key in the detail link. */
+export const NO_CONTRACT = "—";
+
+/** Every than behind one contract's Production figure: same period, sheds and loom, so it adds up to it. */
+export async function loadProductionDetail(f: BillingFilter, contNo: string) {
+  return db
+    .select({
+      setId: schema.intDailyProductionSet.id,
+      productionId: schema.intDailyProduction.id,
+      vDate: schema.intDailyProduction.vDate,
+      vNo: schema.intDailyProduction.vNo,
+      shed: schema.intDailyProduction.shedNo,
+      loom: schema.intDailyProductionSet.loomNo,
+      beam: schema.intDailyProductionSet.beamNo,
+      than: schema.intDailyProductionSet.mmThanSrNo,
+      metres: sql<number>`${schema.intDailyProductionSet.totalCount}`,
+    })
+    .from(schema.intDailyProductionSet)
+    .innerJoin(schema.intDailyProduction, eq(schema.intDailyProductionSet.productionId, schema.intDailyProduction.id))
+    .leftJoin(schema.beams, eq(schema.intDailyProductionSet.beamNo, schema.beams.beamNo))
+    .where(and(
+      ...productionConds(f),
+      sql`coalesce(${contractNo}, '') = ${contNo === NO_CONTRACT ? "" : contNo}`,
+      sql`coalesce(${schema.intDailyProductionSet.totalCount}, 0) <> 0`,
+    ))
+    .orderBy(schema.intDailyProduction.vDate, schema.intDailyProduction.id, schema.intDailyProductionSet.srNo);
+}
+
+export async function loadFabricBilling(f: BillingFilter) {
   const prod = await db
     .select({
       contNo: contractNo,
@@ -52,7 +84,7 @@ export async function loadFabricBilling(f: BillingFilter) {
     .from(schema.intDailyProductionSet)
     .innerJoin(schema.intDailyProduction, eq(schema.intDailyProductionSet.productionId, schema.intDailyProduction.id))
     .leftJoin(schema.beams, eq(schema.intDailyProductionSet.beamNo, schema.beams.beamNo))
-    .where(and(...conds))
+    .where(and(...productionConds(f)))
     .groupBy(sql`1`, schema.intDailyProduction.vDate);
 
   // Every status: a contract completed since still bills what it wove in range.
@@ -118,7 +150,7 @@ export async function loadFabricBilling(f: BillingFilter) {
       const c = contracts.get(contNo);
       const rate = rateOf(c);
       return {
-        contNo: contNo || "—",
+        contNo: contNo || NO_CONTRACT,
         quality: c?.productName || c?.productQuality || "—",
         construction: c?.construction ?? "",
         party: c?.party ?? "",
