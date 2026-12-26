@@ -109,7 +109,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
     .filter((t) => !FINISHED.includes(t.status) || (t.doneAt ?? "") >= weekAgo)
     .map((t) => ({ ...t, assignees: (people.get(t.id)?.assignees ?? []).map((i) => uname.get(i) ?? `#${i}`) }));
   const mineOnly = !admin || p.mine === "1";
-  const dash = view === "dashboard" ? await taskDashboard(me, !mineOnly) : null;
+  const dash = view === "dashboard" ? await taskDashboard(me, !mineOnly, true) : null;
   const dashTasks = mineOnly ? all.filter((t) => t.creatorUserId === me || people.get(t.id)?.assignees.includes(me)) : all;
 
   return (

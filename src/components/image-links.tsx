@@ -1,40 +1,35 @@
 "use client";
 
+import { useState } from "react";
 import { parseImages } from "@/lib/attachments";
+import { ImageViewer } from "@/components/image-viewer";
 
 /**
- * Links to a voucher's attached images. The column holds a bare data URL or a
- * JSON array of them; browsers refuse to navigate a new tab to a data: URL, so
- * each image is opened through a blob URL instead of used as an href.
+ * Links to a voucher's attached images (a bare data URL or a JSON array of
+ * them). Each opens over the page: a new tab for a data URL needs a blob URL,
+ * and phones block or lose that tab.
  */
 export function ImageLinks({ value, label = "Img" }: { value: string | null | undefined; label?: string }) {
   const imgs = parseImages(value);
+  const [active, setActive] = useState<number | null>(null);
   if (!imgs.length) return <span className="text-[11px] text-[var(--muted)]">—</span>;
-
-  const open = async (src: string) => {
-    if (!src.startsWith("data:")) {
-      window.open(src, "_blank", "noopener");
-      return;
-    }
-    const blob = await (await fetch(src)).blob();
-    const url = URL.createObjectURL(blob);
-    window.open(url, "_blank", "noopener");
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  };
 
   return (
     <span className="inline-flex gap-1">
-      {imgs.map((src, i) => (
+      {imgs.map((_, i) => (
         <button
           key={i}
           type="button"
-          onClick={() => void open(src)}
+          onClick={() => setActive(i)}
           className="text-[11px] underline cursor-pointer"
           title="Open this voucher's image"
         >
           {imgs.length > 1 ? `${label} ${i + 1}` : label}
         </button>
       ))}
+      {active != null && imgs[active] && (
+        <ImageViewer src={imgs[active]} caption={`Image ${active + 1} of ${imgs.length}`} onClose={() => setActive(null)} />
+      )}
     </span>
   );
 }

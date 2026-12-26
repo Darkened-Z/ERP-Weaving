@@ -1,376 +1,90 @@
 import { Shell } from "@/components/shell";
-import { monthsAgo } from "@/lib/time";
-import { db, schema } from "@/db";
 import { requireSession } from "@/lib/auth";
-import { and, eq, gte, lte, isNotNull, ne, desc } from "drizzle-orm";
 import { DateBox } from "@/components/date-box";
-import { parseImages } from "@/lib/attachments";
+import { listVoucherImages } from "@/lib/voucher-images";
 
 export const dynamic = "force-dynamic";
 
 const BASE = "/finance/images";
-
-const SOURCES = [
-  "ALL",
-  "YPV",
-  "YSV",
-  "YPC",
-  "YSC",
-  "GSC",
-  "GCC",
-  "PP",
-  "KP",
-  "EOD",
-  "BP",
-  "BR",
-  "CP",
-  "CR",
-  "JV",
-  "GCCI",
-] as const;
+const PER_PAGE = 60;
 
 const SOURCE_LABEL: Record<string, string> = {
-  YPV: "Yarn Purchase Voucher",
-  YSV: "Yarn Sale Voucher",
-  YPC: "Yarn Purchase Contract",
-  YSC: "Yarn Sale Contract",
-  GSC: "Grey Sale Contract",
-  GCC: "Grey Conversion Contract",
-  PP: "Packi Parchi",
-  KP: "Kachi Parchi",
-  EOD: "End of Day Image",
+  JV: "Journal Voucher",
   BP: "Bank Payment Voucher",
   BR: "Bank Receipt Voucher",
   CP: "Cash Payment Voucher",
   CR: "Cash Receipt Voucher",
-  JV: "Journal Voucher",
+  DAMI: "Grey Despatch Dami",
+  YR: "Yarn Receipt",
+  YPV: "Yarn Purchase Voucher",
+  YSV: "Yarn Sale Voucher",
+  PP: "Packi Parchi",
+  KP: "Kachi Parchi",
+  YPC: "Yarn Purchase Contract",
+  YSC: "Yarn Sale Contract",
+  GSC: "Grey Sale Contract",
+  GCC: "Grey Conversion Contract",
   GCCI: "Internal Grey Conversion Contract",
+  EOD: "End of Day Image",
 };
 
-const SOURCE_HREF: Record<string, (id: number) => string | null> = {
-  YPV: (id) => `/external/yarn/purchase?id=${id}`,
-  YSV: (id) => `/external/yarn/sale?id=${id}`,
-  YPC: (id) => `/external/contracts/yarn-purchase?id=${id}`,
-  YSC: (id) => `/external/contracts/yarn-sales?id=${id}`,
-  GSC: (id) => `/external/contracts/grey-sales?id=${id}`,
-  GCC: (id) => `/external/contracts/grey-conversion?id=${id}`,
-  PP: (id) => `/external/grey/packi-parchi?id=${id}`,
-  // The kachi-parchi screen no longer exists; its images still show, unlinked.
-  EOD: () => null,
-  BP: (id) => `/finance/bp?id=${id}`,
-  BR: (id) => `/finance/br?id=${id}`,
-  CP: (id) => `/finance/cp?id=${id}`,
-  CR: (id) => `/finance/cr?id=${id}`,
-  JV: (id) => `/finance/jv?id=${id}`,
-  GCCI: (id) => `/inventory/contracts/grey-conversion?id=${id}`,
+// The kachi-parchi screen no longer exists and end-of-day photos have no form:
+// their images still show, unlinked.
+const SOURCE_FORM: Record<string, string> = {
+  YPV: "/external/yarn/purchase",
+  YSV: "/external/yarn/sale",
+  YPC: "/external/contracts/yarn-purchase",
+  YSC: "/external/contracts/yarn-sales",
+  GSC: "/external/contracts/grey-sales",
+  GCC: "/external/contracts/grey-conversion",
+  PP: "/external/grey/packi-parchi",
+  DAMI: "/inventory/grey-despatch-dami",
+  YR: "/inventory/yarn-receipt",
+  BP: "/finance/bp",
+  BR: "/finance/br",
+  CP: "/finance/cp",
+  CR: "/finance/cr",
+  JV: "/finance/jv",
+  GCCI: "/inventory/contracts/grey-conversion",
 };
 
-type Row = {
-  key: string;
-  source: string;
-  id: number;
-  vno: string;
-  date: string;
-  party: string;
-  img: string;
-};
+type Params = { from?: string; to?: string; vtype?: string; party?: string; page?: string };
 
-export default async function ImagesPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ from?: string; to?: string; vtype?: string; party?: string }>;
-}) {
+export default async function ImagesPage({ searchParams }: { searchParams: Promise<Params> }) {
   await requireSession();
   const p = await searchParams;
-  // Every image is a data URL stored inline, so an open-ended query pulled all
-  // of them into one page. Default to the last month; clear the box for more.
-  const from = p.from === undefined ? monthsAgo(1) : p.from.trim();
+  const from = (p.from ?? "").trim();
   const to = (p.to ?? "").trim();
-  const sel = ((p.vtype ?? "ALL").trim().toUpperCase()) as (typeof SOURCES)[number];
-  const partyQ = (p.party ?? "").trim().toLowerCase();
+  const asked = (p.vtype ?? "").trim().toUpperCase();
+  const sel = asked in SOURCE_LABEL ? asked : "";
+  const q = (p.party ?? "").trim().toLowerCase();
 
-  const want = (t: string) => sel === "ALL" || sel === t;
-  const rows: Row[] = [];
-
-  if (want("YPV")) {
-    const list = await db
-      .select()
-      .from(schema.extYarnPurVoucher)
-      .where(
-        and(
-          isNotNull(schema.extYarnPurVoucher.img),
-          ne(schema.extYarnPurVoucher.img, ""),
-          from ? gte(schema.extYarnPurVoucher.vDate, from) : undefined,
-          to ? lte(schema.extYarnPurVoucher.vDate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `YPV-${r.id}`, source: "YPV", id: r.id, vno: r.vNo, date: r.vDate, party: r.party ?? "", img: r.img! });
-    }
-  }
-  if (want("YSV")) {
-    const list = await db
-      .select()
-      .from(schema.extYarnSalVoucher)
-      .where(
-        and(
-          isNotNull(schema.extYarnSalVoucher.img),
-          ne(schema.extYarnSalVoucher.img, ""),
-          from ? gte(schema.extYarnSalVoucher.vDate, from) : undefined,
-          to ? lte(schema.extYarnSalVoucher.vDate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `YSV-${r.id}`, source: "YSV", id: r.id, vno: r.vNo, date: r.vDate, party: r.party ?? "", img: r.img! });
-    }
-  }
-  if (want("YPC")) {
-    const list = await db
-      .select()
-      .from(schema.extYarnPurContract)
-      .where(
-        and(
-          isNotNull(schema.extYarnPurContract.img),
-          ne(schema.extYarnPurContract.img, ""),
-          from ? gte(schema.extYarnPurContract.contDate, from) : undefined,
-          to ? lte(schema.extYarnPurContract.contDate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `YPC-${r.id}`, source: "YPC", id: r.id, vno: r.contNo, date: r.contDate, party: r.partyCode ?? "", img: r.img! });
-    }
-  }
-  if (want("YSC")) {
-    const list = await db
-      .select()
-      .from(schema.extYarnSalContract)
-      .where(
-        and(
-          isNotNull(schema.extYarnSalContract.img),
-          ne(schema.extYarnSalContract.img, ""),
-          from ? gte(schema.extYarnSalContract.contDate, from) : undefined,
-          to ? lte(schema.extYarnSalContract.contDate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `YSC-${r.id}`, source: "YSC", id: r.id, vno: r.contNo, date: r.contDate, party: r.partyCode ?? "", img: r.img! });
-    }
-  }
-  if (want("GSC")) {
-    const list = await db
-      .select()
-      .from(schema.extGreySalContract)
-      .where(
-        and(
-          isNotNull(schema.extGreySalContract.img),
-          ne(schema.extGreySalContract.img, ""),
-          from ? gte(schema.extGreySalContract.contractDate, from) : undefined,
-          to ? lte(schema.extGreySalContract.contractDate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `GSC-${r.id}`, source: "GSC", id: r.id, vno: r.contractNo, date: r.contractDate, party: r.party ?? "", img: r.img! });
-    }
-  }
-  if (want("GCC")) {
-    const list = await db
-      .select()
-      .from(schema.extGreyConvContract)
-      .where(
-        and(
-          isNotNull(schema.extGreyConvContract.img),
-          ne(schema.extGreyConvContract.img, ""),
-          from ? gte(schema.extGreyConvContract.contDate, from) : undefined,
-          to ? lte(schema.extGreyConvContract.contDate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `GCC-${r.id}`, source: "GCC", id: r.id, vno: r.contNo, date: r.contDate, party: r.party ?? "", img: r.img! });
-    }
-  }
-  if (want("PP")) {
-    const list = await db
-      .select()
-      .from(schema.extPackiParchi)
-      .where(
-        and(
-          isNotNull(schema.extPackiParchi.imgNo),
-          ne(schema.extPackiParchi.imgNo, ""),
-          from ? gte(schema.extPackiParchi.vDate, from) : undefined,
-          to ? lte(schema.extPackiParchi.vDate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `PP-${r.id}`, source: "PP", id: r.id, vno: r.vNo, date: r.vDate, party: r.purchaseParty ?? r.saleParty ?? "", img: r.imgNo! });
-    }
-  }
-  if (want("KP")) {
-    const list = await db
-      .select()
-      .from(schema.extKachiParchi)
-      .where(
-        and(
-          isNotNull(schema.extKachiParchi.imgNo),
-          ne(schema.extKachiParchi.imgNo, ""),
-          from ? gte(schema.extKachiParchi.vDate, from) : undefined,
-          to ? lte(schema.extKachiParchi.vDate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `KP-${r.id}`, source: "KP", id: r.id, vno: r.vNo, date: r.vDate, party: r.purchaseParty ?? r.saleParty ?? "", img: r.imgNo! });
-    }
-  }
-  if (want("EOD")) {
-    const list = await db
-      .select()
-      .from(schema.endOfDayImages)
-      .where(
-        and(
-          from ? gte(schema.endOfDayImages.imgDate, from) : undefined,
-          to ? lte(schema.endOfDayImages.imgDate, to) : undefined
-        )
-      )
-      .orderBy(desc(schema.endOfDayImages.imgDate));
-    for (const r of list) {
-      rows.push({ key: `EOD-${r.id}`, source: "EOD", id: r.id, vno: `EOD#${r.id}`, date: r.imgDate, party: r.category ?? "", img: r.img });
-    }
-  }
-  if (want("BP")) {
-    const list = await db
-      .select()
-      .from(schema.transMain)
-      .where(
-        and(
-          eq(schema.transMain.vtype, "BP"),
-          isNotNull(schema.transMain.img),
-          ne(schema.transMain.img, ""),
-          from ? gte(schema.transMain.vdate, from) : undefined,
-          to ? lte(schema.transMain.vdate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `BP-${r.id}`, source: "BP", id: r.id, vno: String(r.vno), date: r.vdate, party: r.accCode ?? "", img: r.img! });
-    }
-  }
-  if (want("BR")) {
-    const list = await db
-      .select()
-      .from(schema.transMain)
-      .where(
-        and(
-          eq(schema.transMain.vtype, "BR"),
-          isNotNull(schema.transMain.img),
-          ne(schema.transMain.img, ""),
-          from ? gte(schema.transMain.vdate, from) : undefined,
-          to ? lte(schema.transMain.vdate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `BR-${r.id}`, source: "BR", id: r.id, vno: String(r.vno), date: r.vdate, party: r.accCode ?? "", img: r.img! });
-    }
-  }
-  if (want("CP")) {
-    const list = await db
-      .select()
-      .from(schema.transMain)
-      .where(
-        and(
-          eq(schema.transMain.vtype, "CP"),
-          isNotNull(schema.transMain.img),
-          ne(schema.transMain.img, ""),
-          from ? gte(schema.transMain.vdate, from) : undefined,
-          to ? lte(schema.transMain.vdate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `CP-${r.id}`, source: "CP", id: r.id, vno: String(r.vno), date: r.vdate, party: r.accCode ?? "", img: r.img! });
-    }
-  }
-  if (want("CR")) {
-    const list = await db
-      .select()
-      .from(schema.transMain)
-      .where(
-        and(
-          eq(schema.transMain.vtype, "CR"),
-          isNotNull(schema.transMain.img),
-          ne(schema.transMain.img, ""),
-          from ? gte(schema.transMain.vdate, from) : undefined,
-          to ? lte(schema.transMain.vdate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `CR-${r.id}`, source: "CR", id: r.id, vno: String(r.vno), date: r.vdate, party: r.accCode ?? "", img: r.img! });
-    }
-  }
-  if (want("JV")) {
-    const list = await db
-      .select({
-        id: schema.transMain.id,
-        detailId: schema.transDetail.id,
-        vno: schema.transDetail.vno,
-        date: schema.transMain.vdate,
-        party: schema.transDetail.accCode,
-        img: schema.transDetail.img,
-      })
-      .from(schema.transDetail)
-      .innerJoin(
-        schema.transMain,
-        and(
-          eq(schema.transDetail.fyCode, schema.transMain.fyCode),
-          eq(schema.transDetail.vtype, schema.transMain.vtype),
-          eq(schema.transDetail.vno, schema.transMain.vno)
-        )
-      )
-      .where(
-        and(
-          eq(schema.transDetail.vtype, "JV"),
-          isNotNull(schema.transDetail.img),
-          ne(schema.transDetail.img, ""),
-          from ? gte(schema.transMain.vdate, from) : undefined,
-          to ? lte(schema.transMain.vdate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `JV-${r.detailId}`, source: "JV", id: r.id, vno: String(r.vno), date: r.date, party: r.party ?? "", img: r.img! });
-    }
-  }
-  if (want("GCCI")) {
-    const list = await db
-      .select()
-      .from(schema.intGreyConversionContract)
-      .where(
-        and(
-          isNotNull(schema.intGreyConversionContract.img),
-          ne(schema.intGreyConversionContract.img, ""),
-          from ? gte(schema.intGreyConversionContract.contDate, from) : undefined,
-          to ? lte(schema.intGreyConversionContract.contDate, to) : undefined
-        )
-      );
-    for (const r of list) {
-      rows.push({ key: `GCCI-${r.id}`, source: "GCCI", id: r.id, vno: r.contNo, date: r.contDate, party: r.party ?? "", img: r.img! });
-    }
-  }
-
-  const filtered = partyQ
-    ? rows.filter((r) => r.party.toLowerCase().includes(partyQ))
-    : rows;
-
-  filtered.sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.id - a.id));
-
+  const inRange = await listVoucherImages({ from, to });
+  const found = q ? inRange.filter((r) => `${r.party} ${r.vno} ${r.tag}`.toLowerCase().includes(q)) : inRange;
   const perType = new Map<string, number>();
-  for (const r of filtered) perType.set(r.source, (perType.get(r.source) ?? 0) + 1);
+  for (const r of found) perType.set(r.type, (perType.get(r.type) ?? 0) + r.count);
+
+  const rows = sel ? found.filter((r) => r.type === sel) : found;
+  const photos = rows.flatMap((r) => Array.from({ length: r.count }, (_, n) => ({ ...r, n })));
+  const pages = Math.max(1, Math.ceil(photos.length / PER_PAGE));
+  const page = Math.min(pages, Math.max(1, parseInt(p.page ?? "1", 10) || 1));
+  const shown = photos.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+
+  const href = (over: Partial<Params>) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries({ from, to, vtype: sel, party: p.party ?? "", ...over })) if (v) qs.set(k, v);
+    const str = qs.toString();
+    return str ? `${BASE}?${str}` : BASE;
+  };
 
   return (
     <Shell active="images">
       <div className="animate-in">
-        <div className="flex flex-col sm:flex-row sm:items-baseline justify-between mb-6 gap-4">
-          <div>
-            <h1 className="page-title">VOUCHER&nbsp;&nbsp;IMAGES</h1>
-            <p className="text-[13px] text-[var(--muted)] mt-2">
-              {filtered.length} image{filtered.length === 1 ? "" : "s"} across all voucher tables
-            </p>
-          </div>
+        <div className="mb-6">
+          <h1 className="page-title">VOUCHER&nbsp;&nbsp;IMAGES</h1>
+          <p className="text-[13px] text-[var(--muted)] mt-2">
+            {photos.length} image{photos.length === 1 ? "" : "s"}{sel ? ` in ${SOURCE_LABEL[sel]}` : " across all vouchers"}, newest first
+          </p>
         </div>
 
         <form method="GET" action={BASE} className="border border-black p-6 mb-6">
@@ -386,16 +100,15 @@ export default async function ImagesPage({
             <div className="lg:col-span-3">
               <label className="label block mb-1">Voucher Type</label>
               <select name="vtype" className="input-box mono" defaultValue={sel}>
-                {SOURCES.map((s) => (
-                  <option key={s} value={s}>
-                    {s === "ALL" ? "ALL" : `${s} — ${SOURCE_LABEL[s]}`}
-                  </option>
+                <option value="">ALL</option>
+                {Object.entries(SOURCE_LABEL).map(([k, l]) => (
+                  <option key={k} value={k}>{`${k} — ${l}`}</option>
                 ))}
               </select>
             </div>
             <div className="lg:col-span-3">
-              <label className="label block mb-1">Party contains</label>
-              <input name="party" className="input-box mono" defaultValue={p.party ?? ""} />
+              <label className="label block mb-1">Party, voucher no or narration</label>
+              <input name="party" className="input-box mono" defaultValue={p.party ?? ""} placeholder="JV-30" />
             </div>
             <div className="lg:col-span-2 flex items-end gap-2">
               <button type="submit" className="btn btn-sm">Find</button>
@@ -408,50 +121,57 @@ export default async function ImagesPage({
           <div className="px-4 py-2 border-b border-black text-[11px] uppercase tracking-[0.1em] font-semibold">
             Summary
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-0">
-            {SOURCES.filter((s) => s !== "ALL").map((s) => (
-              <div key={s} className="border-r border-b border-black last:border-r-0 px-3 py-2">
-                <div className="text-[10px] uppercase tracking-[0.08em] text-[var(--muted)]">{s}</div>
-                <div className="mono text-[15px]">{perType.get(s) ?? 0}</div>
-              </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-9 gap-0">
+            {Object.keys(SOURCE_LABEL).map((k) => (
+              <a
+                key={k}
+                href={href({ vtype: sel === k ? "" : k })}
+                title={SOURCE_LABEL[k]}
+                className={`border-r border-b border-black px-3 py-2 no-underline text-inherit hover:bg-white ${sel === k ? "bg-white font-bold" : ""}`}
+              >
+                <div className="text-[10px] uppercase tracking-[0.08em] text-[var(--muted)]">{k}</div>
+                <div className="mono text-[15px]">{perType.get(k) ?? 0}</div>
+              </a>
             ))}
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-          {filtered.map((r) => {
-            const href = SOURCE_HREF[r.source]?.(r.id) ?? null;
-            const card = (
-              <div className="border border-black p-2 h-full">
-                {/* A record may carry several photos (stored as a JSON array);
-                    older ones hold a single bare data URL. parseImages reads both. */}
-                {parseImages(r.img).map((src, i) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img key={i} src={src} alt={`${r.vno} ${i + 1}`} className="w-full h-40 object-cover border border-[var(--border)] mb-1" />
-                ))}
-                <div className="mt-2 text-[11px] mono flex items-center justify-between">
-                  <span className="font-semibold">{r.source}</span>
-                  <span className="text-[var(--muted)]">{r.date}</span>
+          {shown.map((r) => {
+            const file = `${BASE}/file?s=${r.slot}&id=${r.imgId}&n=${r.n}`;
+            const form = SOURCE_FORM[r.type];
+            return (
+              <div key={`${r.key}-${r.n}`} className="border border-black p-2">
+                <a href={file} target="_blank" rel="noopener" title="Open full size">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={file} loading="lazy" alt={`${r.vno} ${r.n + 1}`} className="w-full h-40 object-cover border border-[var(--border)]" />
+                </a>
+                <div className="mt-2 text-[12px] mono flex items-center justify-between gap-2">
+                  <span className="font-semibold">{r.vno}{r.count > 1 ? ` (${r.n + 1}/${r.count})` : ""}</span>
+                  <span className="text-[var(--muted)] text-[11px]">{r.date}</span>
                 </div>
-                <div className="mt-1 text-[12px] mono truncate">V.No: {r.vno}</div>
-                {r.party && <div className="text-[12px] truncate">{r.party}</div>}
-                {href && <div className="mt-1 text-[10px] mono text-[var(--accent)] uppercase tracking-[0.08em]">Open →</div>}
+                {r.party && <div className="mt-1 text-[12px] truncate">{r.party}</div>}
+                {r.tag && <div className="text-[11px] text-[var(--muted)] truncate" title={r.tag}>{r.tag}</div>}
+                {form && (
+                  <a href={`${form}?id=${r.openId}`} className="mt-1 inline-block text-[10px] mono text-[var(--accent)] uppercase tracking-[0.08em]">Open voucher →</a>
+                )}
               </div>
             );
-            return href ? (
-              <a key={r.key} href={href} className="no-underline text-inherit">
-                {card}
-              </a>
-            ) : (
-              <div key={r.key}>{card}</div>
-            );
           })}
-          {filtered.length === 0 && (
+          {shown.length === 0 && (
             <div className="col-span-full border border-black px-4 py-8 text-center text-[13px] text-[var(--muted)]">
               No images match these filters.
             </div>
           )}
         </div>
+
+        {pages > 1 && (
+          <div className="flex items-center gap-3 mt-6 text-[13px]">
+            {page > 1 && <a href={href({ page: String(page - 1) })} className="btn btn-outline btn-sm">← Newer</a>}
+            <span className="mono">Page {page} of {pages}</span>
+            {page < pages && <a href={href({ page: String(page + 1) })} className="btn btn-outline btn-sm">Older →</a>}
+          </div>
+        )}
       </div>
     </Shell>
   );

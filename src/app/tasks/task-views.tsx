@@ -140,14 +140,14 @@ export function DashboardView({ dash, open, asOf, mineHref, teamHref, mine, admi
           )}
         </Panel>
 
-        <Panel title="Team members" sub={teamPct != null ? `${teamPct}% on time · last 30 days` : "Last 30 days"} className="lg:col-span-2">
-          {dash.team.length === 0 ? <p className="text-[13px] text-[var(--muted)]">No tasks were due in the last 30 days.</p> : (
+        <Panel title="Team members" sub={`${teamPct != null ? `${teamPct}% on time · ` : ""}${mine ? "tasks you can see · " : ""}last 30 days`} className="lg:col-span-2">
+          {dash.team.length === 0 ? <p className="text-[13px] text-[var(--muted)]">No staff yet.</p> : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6">
               {dash.team.map((p) => {
                 const sd = standing(p.onTimePct);
                 const segs = [
                   { n: p.onTime, c: "var(--success)", l: "On time" }, { n: p.late, c: "var(--warning)", l: "Late" },
-                  { n: p.overdue, c: "var(--danger)", l: "Overdue" }, { n: p.pending, c: "var(--border)", l: "Pending" },
+                  { n: p.overdue, c: "var(--danger)", l: "Overdue" }, { n: p.pending, c: "var(--border)", l: "Pending" }, { n: p.noDate, c: "var(--muted)", l: "No date" },
                 ];
                 return (
                   <details key={p.id} className="group border-b border-[var(--border-light)] py-2.5 -mx-2 px-2 hover:bg-[var(--bg)] open:bg-[var(--bg)]">
@@ -167,7 +167,7 @@ export function DashboardView({ dash, open, asOf, mineHref, teamHref, mine, admi
                         {segs.map((s) => s.n > 0 && <span key={s.l} title={`${s.l}: ${s.n}`} style={{ flex: s.n, background: s.c }} />)}
                       </div>
                     </summary>
-                    <div className="grid grid-cols-5 gap-px bg-[var(--border-light)] border border-[var(--border-light)] mt-2 text-center">
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-px bg-[var(--border-light)] border border-[var(--border-light)] mt-2 text-center">
                       {[...segs.map((s) => ({ l: s.l, v: String(s.n) })), { l: "Done", v: p.donePct == null ? "—" : `${Math.round(p.donePct)}%` }].map((s) => (
                         <div key={s.l} className="bg-white py-1.5">
                           <div className="mono text-[14px] font-bold">{s.v}</div>
