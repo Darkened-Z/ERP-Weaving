@@ -216,12 +216,13 @@ async function saveAdjustment(formData: FormData) {
       await assertStockNotNegative(tx, [...touchedParts, ...lines.map((l) => l.partCode)]);
 
       if (adjNo > 0) {
-        await clearVoucher(tx, VTYPE_ADJ, adjNo, fyCode);
+        const mainId = await clearVoucher(tx, VTYPE_ADJ, adjNo, fyCode);
         const net = r2(totalValue);
         if (Math.abs(net) >= 0.01 && stockAcc && adjAcc) {
           const amt = Math.abs(net);
           const narration = `Adj#${adjNo} ${type}${remarks ? ` ${remarks}` : ""}`.trim();
           await tx.insert(schema.transMain).values({
+            id: mainId,
             fyCode, vtype: VTYPE_ADJ, vno: adjNo, vdate: adjDate, accCode: stockAcc,
             narration, balanceAmount: amt,
           });

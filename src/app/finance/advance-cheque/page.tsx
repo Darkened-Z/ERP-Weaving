@@ -240,16 +240,19 @@ async function issueCheques(formData: FormData) {
       // Re-posting an edit: clear the old rows first, then write the voucher
       // again at the same number. Same delete-before-post rule the rest of the
       // system follows, so a correction can never leave half an entry behind.
+      let mainId: number | undefined;
       if (isEdit) {
         await tx.delete(schema.transDetail).where(
           and(eq(schema.transDetail.fyCode, editFy), eq(schema.transDetail.vtype, VTYPE), eq(schema.transDetail.vno, editVno)),
         );
-        await tx.delete(schema.transMain).where(
+        const removed = await tx.delete(schema.transMain).where(
           and(eq(schema.transMain.fyCode, editFy), eq(schema.transMain.vtype, VTYPE), eq(schema.transMain.vno, editVno)),
-        );
+        ).returning({ id: schema.transMain.id });
+        mainId = removed[0]?.id; // keeps its place in the ledger's day
       }
       const vno = isEdit ? editVno : await nextVno(tx, fyCode);
       await tx.insert(schema.transMain).values({
+        id: mainId,
         fyCode: isEdit ? editFy : fyCode,
         vtype: VTYPE, vno, vdate, vtime,
         accCode: party, trnType: "ISSUE", narration: narr, balanceAmount: total, utCode,

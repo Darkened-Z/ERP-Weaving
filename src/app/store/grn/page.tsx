@@ -239,10 +239,11 @@ async function saveGrn(formData: FormData) {
       if (!isNew) await assertStockNotNegative(tx, touchedParts);
 
       if (vno > 0) {
-        await clearVoucher(tx, VTYPE, vno, fyCode);
+        const mainId = await clearVoucher(tx, VTYPE, vno, fyCode);
 
         if (totalAmount > 0 && partyCoa) {
           await tx.insert(schema.transMain).values({
+            id: mainId,
             fyCode,
             vtype: VTYPE,
             vno,

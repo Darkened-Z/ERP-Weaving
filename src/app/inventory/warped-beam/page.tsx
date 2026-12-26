@@ -570,10 +570,11 @@ export default async function WarpedBeamReceivingPage({
           if (lvNo > 0) {
             // Always clear prior EXT rows, then re-post only if it still qualifies —
             // so editing into a non-postable state reverses the ledger, not orphans it.
-            await clearVoucher(tx, VTYPE_GL, lvNo);
+            const mainId = await clearVoucher(tx, VTYPE_GL, lvNo);
             if (!shouldPostGl) return;
 
             await tx.insert(schema.transMain).values({
+              id: mainId,
               fyCode,
               vtype: VTYPE_GL,
               vno: lvNo,
@@ -690,9 +691,10 @@ export default async function WarpedBeamReceivingPage({
           }
 
           if (shouldPostGl && nextLv > 0) {
-            await clearVoucher(tx, VTYPE_GL, nextLv);
+            const mainId = await clearVoucher(tx, VTYPE_GL, nextLv);
 
             await tx.insert(schema.transMain).values({
+              id: mainId,
               fyCode,
               vtype: VTYPE_GL,
               vno: nextLv,

@@ -177,12 +177,13 @@ async function saveDemand(formData: FormData) {
           .where(eq(schema.chartParts.id, p.id));
       }
 
-      await clearVoucher(tx, VTYPE, demandNoVal, fyCode);
+      const mainId = await clearVoucher(tx, VTYPE, demandNoVal, fyCode);
 
       if (totalAmount > 0) {
         const ccInt = ccCode ? parseInt(ccCode, 10) : null;
         const narration = `Dmd#${demandNoVal} ${department}`.trim();
         await tx.insert(schema.transMain).values({
+          id: mainId,
           fyCode,
           vtype: VTYPE,
           vno: demandNoVal,

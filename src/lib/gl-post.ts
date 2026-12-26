@@ -18,13 +18,17 @@ export async function fyCodeForDate(vDate: string): Promise<string> {
  * only unique inside a fiscal year (store GRN / demand / return restart every
  * year); omit it for numbers that are unique across years (LV numbers), so a
  * voucher whose date moved between years is still cleared from the old one.
+ *
+ * Returns the removed header's id. Re-post with `id: mainId`: ledgers list a
+ * day's entries by that id, so a new one would move an edited voucher to the
+ * end of its day.
  */
 export async function clearVoucher(
   tx: Tx | typeof db,
   vtype: string,
   vno: number,
   fyCode?: string | null,
-): Promise<void> {
+): Promise<number | undefined> {
   const d = fyCode
     ? and(eq(schema.transDetail.vtype, vtype), eq(schema.transDetail.vno, vno), eq(schema.transDetail.fyCode, fyCode))
     : and(eq(schema.transDetail.vtype, vtype), eq(schema.transDetail.vno, vno));
@@ -32,5 +36,6 @@ export async function clearVoucher(
     ? and(eq(schema.transMain.vtype, vtype), eq(schema.transMain.vno, vno), eq(schema.transMain.fyCode, fyCode))
     : and(eq(schema.transMain.vtype, vtype), eq(schema.transMain.vno, vno));
   await tx.delete(schema.transDetail).where(d);
-  await tx.delete(schema.transMain).where(m);
+  const removed = await tx.delete(schema.transMain).where(m).returning({ id: schema.transMain.id });
+  return removed[0]?.id;
 }

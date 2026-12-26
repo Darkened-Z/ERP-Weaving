@@ -181,10 +181,11 @@ async function saveReturn(formData: FormData) {
 
       // Clear first either way, so an edit that empties the return also takes
       // its old ledger entry back out instead of leaving it stranded.
-      if (vno > 0) await clearVoucher(tx, "SR", vno, fyCode);
+      const mainId = vno > 0 ? await clearVoucher(tx, "SR", vno, fyCode) : undefined;
       if (shouldPostGL && vno > 0) {
 
         await tx.insert(schema.transMain).values({
+          id: mainId,
           fyCode,
           vtype: "SR",
           vno,

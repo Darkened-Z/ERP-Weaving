@@ -727,10 +727,11 @@ export default async function PackiParchiPage({
       // Always clear prior GPV rows, THEN re-post only if it still qualifies — so
       // editing a posted packi into a non-postable state (sale party/rate cleared)
       // reverses the old ledger instead of orphaning it.
-      await clearVoucher(tx, "GPV", vno);
+      const mainId = await clearVoucher(tx, "GPV", vno);
       if (!canPostGl) return;
 
       await tx.insert(schema.transMain).values({
+        id: mainId,
         fyCode,
         vtype: "GPV",
         vno,

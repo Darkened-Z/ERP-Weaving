@@ -788,10 +788,11 @@ export default async function GreyDespatchPage({
         if (vno > 0) {
           // Always clear prior GL rows, THEN re-post only if it still qualifies — so
           // de-posting an edited despatch reverses the ledger instead of orphaning it.
-          await clearVoucher(tx, VTYPE, vno);
+          const mainId = await clearVoucher(tx, VTYPE, vno);
 
           if (partyCoa && fyCode) {
           await tx.insert(schema.transMain).values({
+            id: mainId,
             fyCode,
             vtype: VTYPE,
             vno,

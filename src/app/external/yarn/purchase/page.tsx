@@ -737,12 +737,11 @@ export default async function YarnPurchaseVoucherPage({
 
           await recordVoucherChange(tx, actor, "yarn_purchase", id, before, await captureVoucher(tx, "yarn_purchase", id));
 
-          if (existingLvNo > 0) {
-            await clearVoucher(tx, VTYPE, existingLvNo);
-          }
+          const mainId = existingLvNo > 0 ? await clearVoucher(tx, VTYPE, existingLvNo) : undefined;
 
           if (canPostGL && existingLvNo > 0) {
             await tx.insert(schema.transMain).values({
+              id: mainId,
               fyCode,
               vtype: VTYPE,
               vno: existingLvNo,
@@ -817,10 +816,11 @@ export default async function YarnPurchaseVoucherPage({
                 .values(validLines.map((l) => ({ ...l, voucherId: insertedId })));
             }
 
-            await clearVoucher(tx, VTYPE, nextL);
+            const mainId = await clearVoucher(tx, VTYPE, nextL);
 
             if (canPostGL) {
               await tx.insert(schema.transMain).values({
+                id: mainId,
                 fyCode,
                 vtype: VTYPE,
                 vno: nextL,

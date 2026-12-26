@@ -746,9 +746,10 @@ export default async function GodownStockPage({
       // Always clear any prior GDN rows for this voucher, THEN re-post only if it
       // still qualifies — otherwise editing a posted voucher into a non-postable
       // state (Type≠STOCK, party cleared, netMeter≤0) would orphan stale GL rows.
-      await clearVoucher(tx, "GDN", vno);
+      const mainId = await clearVoucher(tx, "GDN", vno);
       if (!canPostGrey) return;
       await tx.insert(schema.transMain).values({
+        id: mainId,
         fyCode: glFyCode, vtype: "GDN", vno, vdate: vDate, accCode: supplierCoa,
         narration: greyNarr, balanceAmount: total,
       });

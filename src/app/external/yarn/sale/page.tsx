@@ -862,10 +862,11 @@ export default async function YarnSaleVoucherPage({
             const vno = lvRow[0]?.lvNo ?? 0;
             if (vno > 0) {
               // Always clear prior YSV rows, then re-post only if it still qualifies.
-              await clearVoucher(tx, "YSV", vno);
+              const mainId = await clearVoucher(tx, "YSV", vno);
               if (!doGl) return;
 
               await tx.insert(schema.transMain).values({
+                id: mainId,
                 fyCode,
                 vtype: "YSV",
                 vno,
@@ -920,9 +921,10 @@ export default async function YarnSaleVoucherPage({
 
             if (doGl) {
               const vno = nextL;
-              await clearVoucher(tx, "YSV", vno);
+              const mainId = await clearVoucher(tx, "YSV", vno);
 
               await tx.insert(schema.transMain).values({
+                id: mainId,
                 fyCode,
                 vtype: "YSV",
                 vno,

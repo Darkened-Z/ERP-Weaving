@@ -420,10 +420,11 @@ async function saveKnotting(formData: FormData) {
         .where(eq(schema.intKnottingSarning.id, id));
       const vno = current?.lvNo ?? 0;
       if (vno > 0) {
-        await clearVoucher(tx, "KB", vno);
+        const mainId = await clearVoucher(tx, "KB", vno);
 
         if (canPostGl) {
           await tx.insert(schema.transMain).values({
+            id: mainId,
             fyCode,
             vtype: "KB",
             vno,
@@ -526,10 +527,11 @@ async function saveKnotting(formData: FormData) {
         }
 
         const vno = nextLv;
-        await clearVoucher(tx, "KB", vno);
+        const mainId = await clearVoucher(tx, "KB", vno);
 
         if (canPostGl) {
           await tx.insert(schema.transMain).values({
+            id: mainId,
             fyCode,
             vtype: "KB",
             vno,
