@@ -2,7 +2,7 @@ import { db, schema } from "@/db";
 import { asc, desc, eq } from "drizzle-orm";
 import { isResponse, json, mobileSession } from "@/lib/mobile-api";
 import { isTaskAdmin, visibleTaskIds } from "@/lib/tasks";
-import { addTaskComment, canActOnTask, setTaskStatus, toggleChecklistItem } from "@/lib/task-actions";
+import { addTaskComment, canActOnTask, movesFor, setTaskStatus, toggleChecklistItem } from "@/lib/task-actions";
 import { reminderLabel } from "@/lib/task-schedule";
 import type { Session } from "@/lib/session-token";
 
@@ -49,6 +49,7 @@ export async function GET(req: Request, ctx: Ctx) {
     history: history.map((h) => ({ id: h.id, by: uname.get(h.actorUserId) ?? "", action: h.action, from: h.fromValue, to: h.toValue, at: h.createdAt })),
     reminders: rems.map((x) => reminderLabel(x.amount, x.unit, x.timing)),
     mayAct: await canActOnTask(taskId, s),
+    moves: (await movesFor(taskId, s))?.moves ?? [],
   });
 }
 
@@ -63,7 +64,7 @@ export async function POST(req: Request, ctx: Ctx) {
     : b?.action === "check" ? await toggleChecklistItem(taskId, s, Number(b.itemId))
     : b?.action === "comment" ? await addTaskComment(taskId, s, String(b.body ?? ""))
     : "invalid";
-  if (result === "forbidden") return json({ error: "Only the people assigned, the person who assigned it, or an admin can change this task." }, 403);
+  if (result === "forbidden") return json({ error: "Only the person assigned can mark this task done, and only the person who assigned it can approve it." }, 403);
   if (result === "invalid") return json({ error: "Nothing to change" }, 400);
   return json({ ok: true });
 }

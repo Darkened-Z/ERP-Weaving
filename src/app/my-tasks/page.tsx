@@ -4,10 +4,11 @@ import { db, schema } from "@/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { requireSession } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
-import { setTaskStatus } from "@/lib/task-actions";
+import { setTaskStatus, tasksToCheck } from "@/lib/task-actions";
 import { addDays, today } from "@/lib/time";
 import {
   FINISHED,
+  WORK_OVER,
   categoryLabel,
   loadTaskCategories,
   ensureTaskTables,
@@ -36,11 +37,19 @@ export default async function MyTasksPage() {
       .where(and(eq(schema.taskUsers.taskId, id), eq(schema.taskUsers.userId, s.userId), eq(schema.taskUsers.role, "ASSIGNEE")));
     if (!mine) return;
     const [cur] = await db.select({ status: schema.tasks.status }).from(schema.tasks).where(eq(schema.tasks.id, id));
-    if (!cur || FINISHED.includes(cur.status)) return;
+    if (!cur || WORK_OVER.includes(cur.status)) return;
     await setTaskStatus(id, s, "DONE");
     revalidatePath("/my-tasks");
   }
 
+  async function review(formData: FormData) {
+    "use server";
+    const s = await requireSession();
+    await setTaskStatus(parseInt(String(formData.get("id") ?? ""), 10), s, formData.get("ok") === "1" ? "DONE" : "IN_PROGRESS");
+    revalidatePath("/my-tasks");
+  }
+
+  const toCheck = await tasksToCheck(session);
   const links = await db.select().from(schema.taskUsers).where(eq(schema.taskUsers.userId, session.userId));
   const assignedIds = links.filter((l) => l.role === "ASSIGNEE").map((l) => l.taskId);
   const loopIds = links.filter((l) => l.role === "LOOP").map((l) => l.taskId);
@@ -52,13 +61,14 @@ export default async function MyTasksPage() {
   const weekAgo = addDays(asOf, -7);
   const order = (a: Row, b: Row) =>
     (a.startDate ?? "9999").localeCompare(b.startDate ?? "9999") || (a.startTime ?? "").localeCompare(b.startTime ?? "") || priorityRank(a.priority) - priorityRank(b.priority);
-  const open = tasks.filter((t) => assignedIds.includes(t.id) && !FINISHED.includes(t.status)).sort(order);
+  const open = tasks.filter((t) => assignedIds.includes(t.id) && !WORK_OVER.includes(t.status)).sort(order);
   const groups = [
     { title: "Overdue", rows: open.filter((t) => t.startDate && t.startDate < asOf), danger: true },
     { title: "Today", rows: open.filter((t) => t.startDate === asOf) },
     { title: "Upcoming", rows: open.filter((t) => t.startDate && t.startDate > asOf) },
     { title: "No date", rows: open.filter((t) => !t.startDate) },
-    { title: "In loop", rows: tasks.filter((t) => loopIds.includes(t.id) && !FINISHED.includes(t.status)).sort(order), watch: true },
+    { title: "Finished, waiting for approval", rows: tasks.filter((t) => assignedIds.includes(t.id) && t.status === "REVIEW").sort(order), watch: true },
+    { title: "In loop", rows: tasks.filter((t) => loopIds.includes(t.id) && !assignedIds.includes(t.id) && !FINISHED.includes(t.status)).sort(order), watch: true },
   ];
   const doneWeek = tasks.filter((t) => assignedIds.includes(t.id) && t.doneAt && t.doneAt.slice(0, 10) >= weekAgo).length;
 
@@ -87,7 +97,28 @@ export default async function MyTasksPage() {
           ))}
         </div>
 
-        {open.length === 0 && groups[4].rows.length === 0 && (
+        {toCheck.length > 0 && (
+          <div className="mb-5">
+            <div className="label mb-1">For you to check ({toCheck.length})</div>
+            <div className="border-2 border-[var(--warning)] bg-white divide-y divide-[var(--border-light)]">
+              {toCheck.map((t) => (
+                <div key={t.id} className="flex flex-wrap items-center gap-3 px-3 py-3">
+                  <Link prefetch={false} href={`/tasks/${t.id}`} className="flex-1 min-w-[180px]">
+                    <div className="font-semibold text-[14px]">{t.title}</div>
+                    <div className="text-[12px] text-[var(--muted)]">{t.by} finished {t.taskNo}</div>
+                  </Link>
+                  <form action={review} className="flex gap-2">
+                    <input type="hidden" name="id" value={t.id} />
+                    <button name="ok" value="1" className="btn btn-sm" style={{ background: "var(--success)", borderColor: "var(--success)" }}>Approve as Done</button>
+                    <button name="ok" value="0" className="btn btn-outline btn-sm">Send Back</button>
+                  </form>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {toCheck.length === 0 && groups.every((g) => g.rows.length === 0) && (
           <div className="border border-[var(--border)] p-8 text-center text-[13px] text-[var(--muted)]">Nothing on your list.</div>
         )}
 

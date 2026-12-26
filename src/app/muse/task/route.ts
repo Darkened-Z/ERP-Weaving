@@ -53,9 +53,10 @@ async function act(s: Session, b: Record<string, unknown> | null): Promise<NextR
     const done: string[] = [];
     if (typeof b.status === "string" && b.status) {
       const r = await setTaskStatus(taskId, s, b.status);
-      if (r === "forbidden") return reply(false, "Only the task's assignees, its creator or an admin can change its status.", undefined, 403);
+      if (r === "forbidden") return reply(false, "Only the person assigned can mark this task done, and only the person who assigned it can approve it.", undefined, 403);
       if (r === "invalid") return reply(false, "That status is not valid.", undefined, 400);
-      done.push(r === "same" ? `already ${statusLabel(b.status)}` : `marked ${statusLabel(b.status)}`);
+      const [now] = await db.select({ status: schema.tasks.status }).from(schema.tasks).where(eq(schema.tasks.id, taskId));
+      done.push(r === "same" ? `already ${statusLabel(b.status)}` : now.status === "REVIEW" ? "sent to the person who assigned it to check" : `marked ${statusLabel(now.status)}`);
     }
     if (typeof b.comment === "string" && b.comment.trim()) {
       if ((await addTaskComment(taskId, s, b.comment)) !== "ok") return reply(false, "The comment was empty.", undefined, 400);

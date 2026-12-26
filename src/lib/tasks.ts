@@ -28,11 +28,37 @@ export const TASK_STATUSES = [
   { value: "OPEN", label: "Open" },
   { value: "IN_PROGRESS", label: "In Progress" },
   { value: "BLOCKED", label: "Blocked" },
+  { value: "REVIEW", label: "To Check" },
   { value: "DONE", label: "Done" },
   { value: "CLOSED", label: "Closed" },
 ];
 
 export const FINISHED = ["DONE", "CLOSED"];
+/** Work is over for the person assigned: approved, or waiting for the giver's check. */
+export const WORK_OVER = ["REVIEW", ...FINISHED];
+
+export type TaskMove = { to: string; label: string; kind: "green" | "primary" | "ghost" };
+
+/**
+ * What this person may do next (owner 2026-12-26). `worker` = the task is
+ * assigned to them; `giver` = they gave it. Only the worker reports work done;
+ * only the giver closes it after checking.
+ */
+export function taskMoves(status: string, { worker, giver }: { worker: boolean; giver: boolean }): TaskMove[] {
+  const done: TaskMove = { to: "DONE", label: "Mark Done", kind: "green" };
+  const blocked: TaskMove = { to: "BLOCKED", label: "Blocked", kind: "ghost" };
+  switch (status) {
+    case "OPEN": return worker ? [{ to: "IN_PROGRESS", label: "Start", kind: "ghost" }, done, blocked] : [];
+    case "IN_PROGRESS": return worker ? [done, blocked] : [];
+    case "BLOCKED": return [
+      ...(worker ? [{ to: "IN_PROGRESS", label: "Resume", kind: "primary" } as const, done] : []),
+      ...(giver ? [{ to: "CLOSED", label: "Close", kind: "ghost" } as const] : []),
+    ];
+    case "REVIEW": return giver ? [{ to: "DONE", label: "Approve as Done", kind: "green" }, { to: "IN_PROGRESS", label: "Send Back", kind: "ghost" }]
+      : worker ? [{ to: "IN_PROGRESS", label: "Not Finished Yet", kind: "ghost" }] : [];
+    default: return giver ? [{ to: "OPEN", label: "Reopen", kind: "ghost" }] : [];
+  }
+}
 
 const label = (list: { value: string; label: string }[], v: string | null | undefined) =>
   list.find((x) => x.value === v)?.label ?? v ?? "—";
@@ -51,7 +77,7 @@ export const statusLabel = (v: string | null | undefined) => label(TASK_STATUSES
 export const priorityRank = (v: string | null | undefined) => TASK_PRIORITIES.find((p) => p.value === v)?.rank ?? 5;
 
 export function isOverdue(t: { status: string; startDate: string | null }, asOf = today()): boolean {
-  return !!t.startDate && t.startDate < asOf && !FINISHED.includes(t.status);
+  return !!t.startDate && t.startDate < asOf && !WORK_OVER.includes(t.status);
 }
 
 let ready: Promise<void> | null = null;

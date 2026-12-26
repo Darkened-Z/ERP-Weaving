@@ -1,7 +1,9 @@
 import { requireSession, logout } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { ShellLayout } from "./shell-layout";
-import { SECTIONS } from "@/lib/nav";
+import { SECTIONS, canAccess } from "@/lib/nav";
+import { tasksToCheck } from "@/lib/task-actions";
+import { TaskCheckPopup } from "./task-check-popup";
 import { museAllowed } from "@/lib/muse/gate";
 
 
@@ -29,6 +31,8 @@ function filterSections(sections: any[], allowed: string[] | null, role: string)
 export async function Shell({ children, active }: { children: React.ReactNode; active?: string }) {
   const session = await requireSession();
 
+  const toCheck = canAccess(session, "/tasks/") ? await tasksToCheck(session) : [];
+
   async function handleLogout() {
     "use server";
     await logout();
@@ -45,6 +49,7 @@ export async function Shell({ children, active }: { children: React.ReactNode; a
       muse={museAllowed(session)}
     >
       {children}
+      <TaskCheckPopup tasks={toCheck.map((t) => ({ ...t }))} />
     </ShellLayout>
   );
 }

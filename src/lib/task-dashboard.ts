@@ -63,7 +63,7 @@ export async function taskDashboard(userId: number, whole: boolean, roster = fal
     const people = new Set(links.filter((l) => l.role === "ASSIGNEE" && due.some((t) => t.id === l.taskId)).map((l) => l.userId));
     return {
       total: due.length,
-      done: tasks.filter((t) => inMonth(doneOn(t), a, b)).length,
+      done: tasks.filter((t) => FINISHED.includes(t.status) && inMonth(doneOn(t), a, b)).length,
       pending: due.filter((t) => !FINISHED.includes(t.status)).length,
       people: people.size,
     };
@@ -73,10 +73,10 @@ export async function taskDashboard(userId: number, whole: boolean, roster = fal
 
   const series = Array.from({ length: 30 }, (_, i) => {
     const d = addDays(from30, i);
-    return { date: d, done: tasks.filter((t) => doneOn(t) === d).length, created: tasks.filter((t) => createdOn(t) === d).length };
+    return { date: d, done: tasks.filter((t) => FINISHED.includes(t.status) && doneOn(t) === d).length, created: tasks.filter((t) => createdOn(t) === d).length };
   });
 
-  const scored = tasks.filter((t) => (t.startDate ? t.startDate >= from30 && t.startDate <= addDays(asOf, 7) : !FINISHED.includes(t.status)));
+  const scored = tasks.filter((t) => (t.startDate ? t.startDate >= from30 && t.startDate <= addDays(asOf, 7) : !t.doneAt));
   const byTask = new Map(scored.map((t) => [t.id, t]));
   const per = new Map<number, ReturnType<typeof outcome>[]>();
   for (const l of links) {

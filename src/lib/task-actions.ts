@@ -1,6 +1,6 @@
 import { db, schema } from "@/db";
-import { and, eq } from "drizzle-orm";
-import { FINISHED, TASK_PRIORITIES, TASK_STATUSES, isTaskAdmin, loadTaskCategories, nextTaskNo, statusLabel } from "@/lib/tasks";
+import { and, eq, sql } from "drizzle-orm";
+import { TASK_PRIORITIES, TASK_STATUSES, WORK_OVER, ensureTaskTables, isTaskAdmin, loadTaskCategories, nextTaskNo, statusLabel, taskMoves } from "@/lib/tasks";
 import { pushToUsers } from "@/lib/task-push";
 
 /**
@@ -10,7 +10,7 @@ import { pushToUsers } from "@/lib/task-push";
 
 type Actor = { userId: number; fullName: string; roleName: string };
 
-/** Assignees, the creator and admins act on a task; people in the loop only watch and comment. */
+/** Who may tick the checklist: assignees, the creator and admins. Status changes follow `taskMoves`. */
 export async function canActOnTask(taskId: number, actor: Actor) {
   if (isTaskAdmin(actor.roleName)) return true;
   const [t] = await db.select({ c: schema.tasks.creatorUserId }).from(schema.tasks).where(eq(schema.tasks.id, taskId));
@@ -29,21 +29,58 @@ async function audience(taskId: number, withLoop: boolean) {
   return { ...t, users };
 }
 
-/** "ok" | "invalid" | "forbidden" | "same" */
-export async function setTaskStatus(taskId: number, actor: Actor, to: string) {
-  if (!TASK_STATUSES.some((x) => x.value === to)) return "invalid";
-  if (!(await canActOnTask(taskId, actor))) return "forbidden";
-  const [cur] = await db.select({ status: schema.tasks.status }).from(schema.tasks).where(eq(schema.tasks.id, taskId));
+/** This person's part in a task and the status changes open to them now. */
+export async function movesFor(taskId: number, actor: Actor) {
+  const [t] = await db.select({ status: schema.tasks.status, creator: schema.tasks.creatorUserId, creatorStatus: schema.users.status, creatorName: schema.users.fullName })
+    .from(schema.tasks).leftJoin(schema.users, eq(schema.users.id, schema.tasks.creatorUserId)).where(eq(schema.tasks.id, taskId));
+  if (!t) return null;
+  const assignees = (await db.select().from(schema.taskUsers).where(and(eq(schema.taskUsers.taskId, taskId), eq(schema.taskUsers.role, "ASSIGNEE")))).map((l) => l.userId);
+  // A task nobody is on is its creator's own; a disabled creator's tasks fall to the admins.
+  const worker = assignees.length ? assignees.includes(actor.userId) : t.creator === actor.userId;
+  const giver = t.creator === actor.userId || (t.creatorStatus !== "A" && isTaskAdmin(actor.roleName));
+  return { status: t.status, giver, giverName: t.creatorName ?? "", moves: taskMoves(t.status, { worker, giver }) };
+}
+
+/**
+ * "ok" | "invalid" | "forbidden" | "same". When the person assigned marks a
+ * task done it goes to its giver to check (REVIEW); it is DONE once the giver
+ * approves. `doneAt` stays the day the work was reported, so a slow check never
+ * makes the worker late.
+ */
+export async function setTaskStatus(taskId: number, actor: Actor, asked: string) {
+  if (!TASK_STATUSES.some((x) => x.value === asked)) return "invalid";
+  const cur = await movesFor(taskId, actor);
   if (!cur) return "invalid";
-  if (cur.status === to) return "same";
+  if (cur.status === asked) return "same";
+  if (!cur.moves.some((m) => m.to === asked)) return "forbidden";
+  const to = asked === "DONE" && !cur.giver ? "REVIEW" : asked;
   const now = new Date().toISOString();
   await db.transaction(async (tx) => {
-    await tx.update(schema.tasks).set({ status: to, updatedAt: now, doneAt: FINISHED.includes(to) ? now : null }).where(eq(schema.tasks.id, taskId));
+    await tx.update(schema.tasks).set({
+      status: to, updatedAt: now,
+      ...(cur.status === "REVIEW" && to === "DONE" ? {} : { doneAt: WORK_OVER.includes(to) ? now : null }),
+    }).where(eq(schema.tasks.id, taskId));
     await tx.insert(schema.taskHistory).values({ taskId, actorUserId: actor.userId, action: "STATUS", fromValue: cur.status, toValue: to, createdAt: now });
   });
   const a = await audience(taskId, false);
-  if (a) pushToUsers(a.users.filter((u) => u !== actor.userId), { title: `${a.taskNo} · ${statusLabel(to)}`, body: `${actor.fullName}: ${a.title}`, taskId });
+  if (a) {
+    const others = (to === "REVIEW" ? [a.creator] : a.users).filter((u) => u !== actor.userId);
+    const what = to === "REVIEW" ? "ready to check" : cur.status === "REVIEW" && to === "DONE" ? "approved" : cur.status === "REVIEW" && cur.giver ? "sent back" : statusLabel(to);
+    pushToUsers(others, { title: `${a.taskNo} · ${what}`, body: `${actor.fullName}: ${a.title}`, taskId });
+  }
   return "ok";
+}
+
+/** Finished work waiting for this person's check, newest first. */
+export async function tasksToCheck(who: { userId: number; roleName: string }) {
+  await ensureTaskTables();
+  return db.all<{ id: number; taskNo: string; title: string; by: string; sentAt: string }>(sql`
+    SELECT t.id, t.task_no taskNo, t.title, COALESCE(t.done_at, t.updated_at) sentAt,
+      COALESCE((SELECT u.full_name FROM task_history h JOIN users u ON u.id = h.actor_user_id
+        WHERE h.task_id = t.id AND h.action = 'STATUS' AND h.to_value = 'REVIEW' ORDER BY h.id DESC LIMIT 1), '') "by"
+    FROM tasks t LEFT JOIN users c ON c.id = t.creator_user_id
+    WHERE t.status = 'REVIEW' AND (t.creator_user_id = ${who.userId} OR (${isTaskAdmin(who.roleName) ? 1 : 0} = 1 AND COALESCE(c.status, '') <> 'A'))
+    ORDER BY sentAt DESC LIMIT 50`);
 }
 
 export async function toggleChecklistItem(taskId: number, actor: Actor, itemId: number) {

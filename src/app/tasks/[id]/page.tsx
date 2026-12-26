@@ -3,7 +3,7 @@ import { Shell } from "@/components/shell";
 import { ConfirmButton } from "@/components/confirm-button";
 import { db, schema } from "@/db";
 import { asc, eq } from "drizzle-orm";
-import { addTaskComment, canActOnTask, setTaskStatus, toggleChecklistItem } from "@/lib/task-actions";
+import { addTaskComment, canActOnTask, movesFor, setTaskStatus, toggleChecklistItem } from "@/lib/task-actions";
 import { requireSession } from "@/lib/auth";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -101,18 +101,13 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
   const rep = repeatLabel({ rule: task.repeatRule as RepeatRule, every: task.repeatEvery, unit: task.repeatUnit as RepeatUnit | null, days: parseWeekdays(task.repeatDays), dates: parseMonthDates(task.repeatDates), end: task.repeatEnd });
   const msg = `Task ${task.taskNo}: ${task.title}${task.startDate ? ` — ${dmy(task.startDate)}${task.startTime ? ` ${task.startTime}` : ""}` : ""}`;
 
-  const next: { to: string; label: string; primary?: boolean }[] =
-    task.status === "OPEN" ? [{ to: "IN_PROGRESS", label: "Start" }, { to: "DONE", label: "Mark Done", primary: true }, { to: "BLOCKED", label: "Blocked" }]
-    : task.status === "IN_PROGRESS" ? [{ to: "DONE", label: "Mark Done", primary: true }, { to: "BLOCKED", label: "Blocked" }]
-    : task.status === "BLOCKED" ? [{ to: "IN_PROGRESS", label: "Resume", primary: true }, { to: "CLOSED", label: "Close" }]
-    : task.status === "DONE" ? [{ to: "CLOSED", label: "Close", primary: true }, { to: "OPEN", label: "Reopen" }]
-    : [{ to: "OPEN", label: "Reopen" }];
+  const flow = (await movesFor(taskId, session))!;
 
   return (
     <Shell active="tickets">
       <div className="animate-in max-w-[860px]">
         <div className="mb-3"><Link prefetch={false} href="/tasks" className="text-[13px] underline">← Tasks</Link></div>
-        {sp.error === "not_yours" && <div className="border-2 border-[var(--danger)] px-3 py-2 mb-3 text-[12px] text-[var(--danger)]">Only the people assigned, the person who assigned it, or an admin can change this task.</div>}
+        {sp.error === "not_yours" && <div className="border-2 border-[var(--danger)] px-3 py-2 mb-3 text-[12px] text-[var(--danger)]">Only the person assigned can mark this task done, and only the person who assigned it can approve it.</div>}
 
         <div className="border border-black bg-white p-4 mb-4">
           <div className="flex items-center gap-2 flex-wrap mb-1">
@@ -134,11 +129,17 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
             {series && <div><span className="text-[var(--muted)]">Series:</span> <Link prefetch={false} href={`/tasks/${series.id}`} className="underline mono">{series.taskNo}</Link></div>}
           </div>
 
+          {task.status === "REVIEW" && (
+            <div className="border-2 border-[var(--warning)] px-3 py-2 mt-4 text-[13px]">
+              {flow.giver ? "This work is finished. Check it, then approve it or send it back." : `Finished. Waiting for ${flow.giverName || "the person who assigned it"} to check it.`}
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-2 mt-4">
-            {mayAct && next.map((n) => (
+            {flow.moves.map((n) => (
               <form key={n.to} action={setStatus}>
                 <input type="hidden" name="to" value={n.to} />
-                <button className={`btn btn-sm ${n.primary ? "" : "btn-outline"}`} style={n.primary && n.to === "DONE" ? { background: "var(--success)", borderColor: "var(--success)" } : undefined}>{n.label}</button>
+                <button className={`btn btn-sm ${n.kind === "ghost" ? "btn-outline" : ""}`} style={n.kind === "green" ? { background: "var(--success)", borderColor: "var(--success)" } : undefined}>{n.label}</button>
               </form>
             ))}
             {mayEdit && <Link prefetch={false} href={`/tasks/new?id=${task.id}`} className="btn btn-outline btn-sm">Edit</Link>}

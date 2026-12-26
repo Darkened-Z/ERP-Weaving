@@ -2,7 +2,7 @@ import { Shell } from "@/components/shell";
 import { ExcelExportButton } from "@/components/excel-export-button";
 import { db, schema } from "@/db";
 import { eq } from "drizzle-orm";
-import { FINISHED, ensureTaskTables, peopleFor, priorityLabel, priorityRank } from "@/lib/tasks";
+import { WORK_OVER, ensureTaskTables, peopleFor, priorityLabel, priorityRank } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
 
@@ -101,7 +101,7 @@ export default async function TeamWorkloadPage({
   const workloads: UserWorkload[] = usersFiltered.map((user) => {
     const mine = allTasks.filter((t) => people.get(t.id)?.assignees.includes(user.id));
     const active = mine.filter(
-      (t) => !FINISHED.includes(t.status)
+      (t) => !WORK_OVER.includes(t.status)
     );
     const openCount = mine.filter((t) => t.status === "OPEN").length;
     const inProgressCount = mine.filter(

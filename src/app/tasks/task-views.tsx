@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { TaskAreaChart, TaskStatusRing } from "@/components/task-charts";
-import { FINISHED, isOverdue, priorityClass, priorityLabel, statusLabel } from "@/lib/tasks";
+import { FINISHED, WORK_OVER, isOverdue, priorityClass, priorityLabel, statusLabel } from "@/lib/tasks";
 import type { TaskDashboard } from "@/lib/task-dashboard";
 
 export type BoardTask = {
@@ -13,10 +13,10 @@ const shortDate = (d: string | null) => (d ? `${MONTHS[Number(d.slice(5, 7)) - 1
 
 /** Status colours in the ERP palette: navy family, red only for blocked. */
 export const STATUS_COLOR: Record<string, string> = {
-  DONE: "var(--accent)", IN_PROGRESS: "#4a6fa5", OPEN: "#a0b4d6", BLOCKED: "var(--danger)",
+  DONE: "var(--accent)", IN_PROGRESS: "#4a6fa5", OPEN: "#a0b4d6", BLOCKED: "var(--danger)", REVIEW: "var(--warning)",
 };
-const COLUMNS = ["OPEN", "IN_PROGRESS", "BLOCKED", "DONE"] as const;
-const COLUMN_LABEL: Record<string, string> = { OPEN: "To Do", IN_PROGRESS: "In Progress", BLOCKED: "Blocked", DONE: "Done" };
+const COLUMNS = ["OPEN", "IN_PROGRESS", "BLOCKED", "REVIEW", "DONE"] as const;
+const COLUMN_LABEL: Record<string, string> = { OPEN: "To Do", IN_PROGRESS: "In Progress", BLOCKED: "Blocked", REVIEW: "To Check", DONE: "Done" };
 
 const ACTION: Record<string, string> = {
   CREATED: "created", REPEATED: "repeated", EDITED: "edited", CHECKED: "ticked", UNCHECKED: "unticked", IMPORTED: "imported",
@@ -77,7 +77,8 @@ export function DashboardView({ dash, open, asOf, mineHref, teamHref, mine, admi
   dash: TaskDashboard; open: BoardTask[]; asOf: string; mineHref: string; teamHref: string; mine: boolean; admin: boolean;
 }) {
   const m = dash.month;
-  const due = [...open]
+  const due = open
+    .filter((t) => !WORK_OVER.includes(t.status))
     .sort((a, b) => Number(isOverdue(b, asOf)) - Number(isOverdue(a, asOf)) || `${a.startDate ?? "9999"}${a.startTime ?? ""}`.localeCompare(`${b.startDate ?? "9999"}${b.startTime ?? ""}`))
     .slice(0, 6);
   const scored = dash.team.filter((t) => t.onTimePct != null);

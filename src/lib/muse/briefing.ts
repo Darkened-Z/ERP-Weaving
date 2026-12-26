@@ -35,7 +35,7 @@ async function taskSide(who: Who, today: string): Promise<Briefing["tasks"]> {
   await ensureTaskTables();
   const rows = await db.all<{ id: number; no: string; title: string; date: string | null }>(sql`
     SELECT DISTINCT t.id, t.task_no no, t.title, t.start_date date FROM tasks t JOIN task_users u ON u.task_id = t.id
-    WHERE u.user_id = ${who.userId} AND u.role = 'ASSIGNEE' AND t.status NOT IN ('DONE','CLOSED') AND t.start_date IS NOT NULL AND t.start_date <= ${today}
+    WHERE u.user_id = ${who.userId} AND u.role = 'ASSIGNEE' AND t.status NOT IN ('REVIEW','DONE','CLOSED') AND t.start_date IS NOT NULL AND t.start_date <= ${today}
     ORDER BY t.start_date, t.id LIMIT 60`);
   const out: Briefing["tasks"] = {
     overdue: rows.filter((r) => s(r.date) < today),
@@ -44,7 +44,7 @@ async function taskSide(who: Who, today: string): Promise<Briefing["tasks"]> {
     scope: "mine",
   };
   if (isTaskAdmin(who.roleName)) {
-    const [row] = await db.all<{ n: number }>(sql`SELECT count(*) n FROM tasks WHERE status NOT IN ('DONE','CLOSED') AND start_date IS NOT NULL AND start_date < ${today}`);
+    const [row] = await db.all<{ n: number }>(sql`SELECT count(*) n FROM tasks WHERE status NOT IN ('REVIEW','DONE','CLOSED') AND start_date IS NOT NULL AND start_date < ${today}`);
     out.teamOverdue = Number(row?.n ?? 0);
     out.scope = "mill";
   }

@@ -1,7 +1,7 @@
 import { db, schema } from "@/db";
 import { and, gte, inArray, notInArray, or } from "drizzle-orm";
 import { isResponse, json, mobileSession } from "@/lib/mobile-api";
-import { FINISHED, isTaskAdmin, materializeRepeatsSometimes, visibleTaskIds } from "@/lib/tasks";
+import { FINISHED, WORK_OVER, isTaskAdmin, materializeRepeatsSometimes, visibleTaskIds } from "@/lib/tasks";
 import { createTask } from "@/lib/task-actions";
 import { reminderAt, type ReminderTiming, type ReminderUnit } from "@/lib/task-schedule";
 import { today } from "@/lib/time";
@@ -57,7 +57,7 @@ export async function GET(req: Request) {
 
   // Ring only for the user's own work (assigned to them or by them), as the web does.
   const from = pkt(Date.now() - 12 * 3600000), to = pkt(Date.now() + 7 * 86400000);
-  const ringFor = new Set(out.filter((t) => (t.myRole === "ASSIGNEE" || t.myRole === "CREATOR") && !FINISHED.includes(t.status) && t.startDate).map((t) => t.id));
+  const ringFor = new Set(out.filter((t) => (t.myRole === "ASSIGNEE" || t.myRole === "CREATOR") && !WORK_OVER.includes(t.status) && t.startDate).map((t) => t.id));
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const reminders = rems
     .filter((r) => ringFor.has(r.taskId))
