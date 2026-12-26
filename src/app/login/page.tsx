@@ -72,7 +72,7 @@ export default async function LoginPage({
 
             <div className="flex items-center gap-2 mt-4">
               <input type="checkbox" id="remember" name="remember" className="h-4 w-4 border-gray-300 rounded" />
-              <label htmlFor="remember" className="text-[13px] text-gray-700 select-none cursor-pointer">Trust this device (keep me logged in)</label>
+              <label htmlFor="remember" className="text-[13px] text-gray-700 select-none cursor-pointer">Trust this device (stay logged in 30 days instead of 7)</label>
             </div>
 
             <button type="submit" className="btn w-full justify-center mt-4">

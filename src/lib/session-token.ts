@@ -10,7 +10,7 @@ const SECRET =
     : "dev-secret-change-in-production");
 
 /** Session lifetime; the cookie's maxAge and the embedded expiry agree. */
-export const SESSION_SHORT_TTL = 2 * 60 * 60; // 2 hours
+export const SESSION_SHORT_TTL = 7 * 24 * 60 * 60; // 7 days (owner 2026-12-26; 2 hours logged people out mid-work)
 export const SESSION_LONG_TTL = 30 * 24 * 60 * 60; // 30 days
 
 export type Session = {
