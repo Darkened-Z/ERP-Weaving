@@ -21,7 +21,7 @@ process.env.LOCAL_DB_PATH = database;
 const { db, schema } = await import("../src/db/index");
 const { assertYarnPurchaseStock, PurchaseStockError } = await import("../src/lib/yarn-purchase-stock");
 const { assertYarnSaleStock, YarnStockError } = await import("../src/lib/yarn-sale-stock");
-const { assertLoomAvailable, LoomTakenError, recomputeBeamStatus, canKnotBeam } = await import("../src/lib/beam-cycle");
+const { assertLoomAvailable, LoomTakenError, recomputeBeamStatus, canKnotBeam, canNewlyKnotBeam, releaseOtherLooms } = await import("../src/lib/beam-cycle");
 const { captureVoucher, recordVoucherChange } = await import("../src/lib/change-history");
 const actor = { userId: 1, login: "regression", fullName: "Regression", roleName: "ADMIN" };
 const { clearVoucher } = await import("../src/lib/gl-post");
@@ -209,6 +209,58 @@ await test("R-CUT beam is re-knotted only on its current loom", async () => {
   assert.equal(beam.loomNo, 9002);
   assert.equal(beam.knVno, "REG-NEW-KN");
   assert.equal(loom.currentBeam, "REG-CUT-BEAM");
+});
+
+await test("R-CUT beam moves to a free loom on a new knotting bill", async t => {
+  const shed = "REG-MOVE";
+  await db.insert(schema.looms).values([
+    { loomNo: 9, shed, type: "SHUTTLE", statusWrk: "F", currentBeam: "REG-MV" },
+    { loomNo: 10, shed, type: "SHUTTLE", statusWrk: "S" },
+    { loomNo: 11, shed, type: "SHUTTLE", statusWrk: "RUNNING", currentBeam: "REG-MV-RUN" },
+  ]);
+  await db.insert(schema.beams).values([
+    { beamNo: "REG-MV", type: "WARP", statusWrk: "R-CUT", loomNo: 9, shed, knVno: "REG-MV-OLD" },
+    { beamNo: "REG-MV-RUN", type: "WARP", statusWrk: "RUNNING", loomNo: 11, shed },
+  ]);
+  const [oldBill] = await db.insert(schema.intKnottingSarning).values({ vNo: "REG-MV-OLD", vDate: "2026-12-15" }).returning();
+  await db.insert(schema.intKnottingSarningLine).values({ knottingId: oldBill.id, srNo: 1, beamNo: "REG-MV", lmHash: "9", shdHash: shed });
+  const file = "src/app/inventory/knotting/page.tsx";
+  const save = (vNo: string, beamNo: string, loom: string, id?: number) => {
+    const formData = new FormData(); formData.set("v_no", vNo);
+    return db.transaction(compile<(tx: Tx) => Promise<number | void>>(transaction(file, id ? "onBillBefore" : "providedVNo"), {
+      ...shared, assertLoomAvailable, canKnotBeam, canNewlyKnotBeam, releaseOtherLooms, formData, id,
+      txt: (v: unknown) => (v ? String(v) : null), nextVNoFromRows: () => vNo, nowIso: "2026-12-28T10:00:00Z", canPostGl: false,
+      header: { vDate: "2026-12-28" }, lines: [{ srNo: 1, beamNo, lmHash: loom, shdHash: shed }],
+    }));
+  };
+  const beam = async (no: string) => (await db.select().from(schema.beams).where(eq(schema.beams.beamNo, no)))[0];
+  const loom = async (no: number) => (await db.select().from(schema.looms).where(and(eq(schema.looms.shed, shed), eq(schema.looms.loomNo, no))))[0];
+  await t.test("an occupied loom still refuses it", async () => {
+    await assert.rejects(save("REG-MV-BUSY", "REG-MV", "11"), LoomTakenError);
+    assert.equal((await beam("REG-MV")).loomNo, 9);
+    assert.equal((await loom(9)).currentBeam, "REG-MV");
+  });
+  await t.test("a running beam is never moved", async () => {
+    await save("REG-MV-RUNNING", "REG-MV-RUN", "10");
+    assert.equal((await beam("REG-MV-RUN")).loomNo, 11);
+    assert.equal((await loom(10)).currentBeam, null);
+  });
+  await t.test("the beam takes the new loom and frees the old one", async () => {
+    await save("REG-MV-NEW", "REG-MV", "10");
+    const b = await beam("REG-MV");
+    assert.deepEqual([b.statusWrk, b.loomNo, b.knVno], ["KNOTTING", 10, "REG-MV-NEW"]);
+    assert.equal((await loom(10)).currentBeam, "REG-MV");
+    assert.deepEqual([(await loom(9)).currentBeam, (await loom(9)).statusWrk], [null, "S"]);
+  });
+  await t.test("re-saving the old bill does not pull it back, even once R-CUT again", async () => {
+    await save("REG-MV-OLD", "REG-MV", "9", oldBill.id);
+    assert.equal((await beam("REG-MV")).loomNo, 10);
+    await db.update(schema.beams).set({ statusWrk: "R-CUT" }).where(eq(schema.beams.beamNo, "REG-MV"));
+    await save("REG-MV-OLD", "REG-MV", "9", oldBill.id);
+    const b = await beam("REG-MV");
+    assert.deepEqual([b.loomNo, b.knVno], [10, "REG-MV-NEW"]);
+    assert.equal((await loom(9)).currentBeam, null);
+  });
 });
 
 await test("production edits preserve despatched cloth", async t => {

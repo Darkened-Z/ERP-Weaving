@@ -33,7 +33,10 @@ export async function wovenThisCycle(tx: Tx | typeof db, beamNo: string): Promis
 const DONE = new Set(["EMPTY", "L-ROLL"]);
 const OFF_LOOM = new Set([...DONE, "LOADED"]);
 
-/** R-CUT can be re-knotted on its current loom, but never moved to another one. */
+/**
+ * Mounting a line already on record: R-CUT only goes back on its current loom,
+ * so re-saving an old bill never drags a beam off the loom it moved to.
+ */
 export function canKnotBeam(
   status: string | null | undefined,
   loomNo: number | null | undefined,
@@ -44,6 +47,11 @@ export function canKnotBeam(
   const value = (status ?? "").trim().toUpperCase();
   return value === "LOADED" ||
     (value === "R-CUT" && (loomNo == null || (loomNo === targetLoomNo && !!shed && shed === targetShed)));
+}
+
+/** A NEW knotting line may also move an R-CUT beam to another loom (owner 2026-12-28). */
+export function canNewlyKnotBeam(status: string | null | undefined): boolean {
+  return ["LOADED", "R-CUT"].includes((status ?? "").trim().toUpperCase());
 }
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const same = (a: number | null | undefined, b: number | null) =>
@@ -72,6 +80,17 @@ export async function assertLoomAvailable(tx: Tx, beamNo: string, shed: string, 
       sql`upper(coalesce(${schema.beams.statusWrk}, '')) NOT IN ('EMPTY', 'L-ROLL', 'LOADED')`,
     )).limit(1);
   if (holder?.beamNo) throw new LoomTakenError(`Shed ${shed} · Loom ${loomNo}`, holder.beamNo);
+}
+
+/** One beam, one loom: free every other loom still recorded as carrying this beam. */
+export async function releaseOtherLooms(tx: Tx, beamNo: string, shed: string, loomNo: number): Promise<void> {
+  await tx
+    .update(schema.looms)
+    .set({ statusWrk: "S", currentBeam: null, currentContract: null })
+    .where(and(
+      sql`LOWER(${schema.looms.currentBeam}) = LOWER(${beamNo})`,
+      sql`NOT (${schema.looms.loomNo} = ${loomNo} AND ${schema.looms.shed} = ${shed})`,
+    ));
 }
 
 /** Knotting bills reserve only the loom on which their beam is mounted now. */
@@ -227,15 +246,7 @@ export async function recomputeBeamStatus(tx: Tx, beamNo: string, voucherDate?: 
     .set({ statusWrk: status, loomNo: mountLoom, shed: mountShed, ...(staleLoc ? { statusLoc: "RUNNING" } : {}) })
     .where(eq(schema.beams.beamNo, beamNo));
   // One loom, one beam: if this beam was recorded on another loom, let that one go.
-  await tx
-    .update(schema.looms)
-    .set({ statusWrk: "S", currentBeam: null, currentContract: null })
-    .where(
-      and(
-        sql`LOWER(${schema.looms.currentBeam}) = LOWER(${beamNo})`,
-        sql`NOT (${schema.looms.loomNo} = ${mountLoom} AND ${schema.looms.shed} = ${mountShed})`,
-      ),
-    );
+  await releaseOtherLooms(tx, beamNo, mountShed, mountLoom);
   await tx
     .update(schema.looms)
     .set({ statusWrk: "RUNNING", currentBeam: beamNo })

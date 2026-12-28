@@ -10,7 +10,7 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { db, schema } from "@/db";
 import { captureVoucher, recordVoucherChange } from "@/lib/change-history";
 import { fyCodeForDate, clearVoucher } from "@/lib/gl-post";
-import { assertLoomAvailable, LoomTakenError, canKnotBeam, currentKnottingMounts, inCurrentBeamCycle } from "@/lib/beam-cycle";
+import { assertLoomAvailable, LoomTakenError, canKnotBeam, canNewlyKnotBeam, releaseOtherLooms, currentKnottingMounts, inCurrentBeamCycle } from "@/lib/beam-cycle";
 import { eq, sql, desc, and } from "drizzle-orm";
 import { assertPeriodOpen, parseLockedThroughFromError, refuseIfLocked } from "@/lib/period-lock";
 import { getSession, requireAdmin, verifySavePassword } from "@/lib/auth";
@@ -224,7 +224,7 @@ async function saveKnotting(formData: FormData) {
     wantedLooms.add(k);
   }
   if (wantedLooms.size) {
-    // A new beam must be LOADED or R-CUT on the same loom. Otherwise the bill
+    // A new beam must be LOADED or R-CUT. Otherwise the bill
     // used to save while silently skipping its mount.
     const priorBeams = new Set<string>();
     if (Number.isFinite(id) && id > 0) {
@@ -238,14 +238,14 @@ async function saveKnotting(formData: FormData) {
       .filter((l) => loomKeyOf(l) && l.beamNo && !priorBeams.has(l.beamNo.toUpperCase()))
     if (newMounts.length) {
       const found = await db
-        .select({ beamNo: schema.beams.beamNo, statusWrk: schema.beams.statusWrk, loomNo: schema.beams.loomNo, shed: schema.beams.shed })
+        .select({ beamNo: schema.beams.beamNo, statusWrk: schema.beams.statusWrk })
         .from(schema.beams)
         .where(sql`upper(${schema.beams.beamNo}) IN (${sql.join(newMounts.map((l) => sql`${l.beamNo!.toUpperCase()}`), sql`, `)})`);
       const statusOf = new Map(found.map((b) => [b.beamNo.toUpperCase(), (b.statusWrk ?? "").toUpperCase()]));
       const beamOf = new Map(found.map((b) => [b.beamNo.toUpperCase(), b]));
       const bad = newMounts.find((l) => {
         const b = beamOf.get(l.beamNo!.toUpperCase());
-        return !b || !canKnotBeam(b.statusWrk, b.loomNo, Number(l.lmHash), b.shed, l.shdHash);
+        return !b || !canNewlyKnotBeam(b.statusWrk);
       });
       if (bad) {
         const st = statusOf.get(bad.beamNo!.toUpperCase()) || "NOT FOUND";
@@ -382,7 +382,9 @@ async function saveKnotting(formData: FormData) {
           .values(lines.map((l) => ({ ...l, knottingId: id })));
       }
 
-      // Mount LOADED beams and re-knot R-CUT beams on their own looms.
+      // Mount LOADED beams and re-knot R-CUT beams. Only a line new to this bill
+      // may move an R-CUT beam to another loom.
+      const onBillBefore = new Set(oldLines.map((ol) => (ol.beamNo ?? "").toUpperCase()));
       // Beams this bill still owned were reversed above.
       for (const l of lines) {
         const loomNo = l.lmHash ? parseInt(l.lmHash, 10) : NaN;
@@ -392,8 +394,11 @@ async function saveKnotting(formData: FormData) {
             .from(schema.beams)
             .where(eq(schema.beams.beamNo, l.beamNo))
             .limit(1);
-          if (!canKnotBeam(cur?.statusWrk, cur?.loomNo, loomNo, cur?.shed, l.shdHash)) continue;
+          if (!(onBillBefore.has(l.beamNo.toUpperCase())
+            ? canKnotBeam(cur?.statusWrk, cur?.loomNo, loomNo, cur?.shed, l.shdHash)
+            : canNewlyKnotBeam(cur?.statusWrk))) continue;
           await assertLoomAvailable(tx, l.beamNo, l.shdHash, loomNo);
+          await releaseOtherLooms(tx, l.beamNo, l.shdHash, loomNo);
           await tx
             .update(schema.looms)
             .set({ statusWrk: "RUNNING", currentBeam: l.beamNo, ...(l.knContNo ? { currentContract: l.knContNo } : {}) })
@@ -496,17 +501,18 @@ async function saveKnotting(formData: FormData) {
             .values(lines.map((l) => ({ ...l, knottingId: insertedId })));
         }
 
-        // Mount LOADED beams or re-knot R-CUT beams on their own looms.
+        // Mount LOADED beams, or re-knot R-CUT beams on the loom picked.
         for (const l of lines) {
           const loomNo = l.lmHash ? parseInt(l.lmHash, 10) : NaN;
           if (l.beamNo && Number.isFinite(loomNo) && l.shdHash) {
             const [cur] = await tx
-              .select({ statusWrk: schema.beams.statusWrk, loomNo: schema.beams.loomNo, shed: schema.beams.shed })
+              .select({ statusWrk: schema.beams.statusWrk })
               .from(schema.beams)
               .where(eq(schema.beams.beamNo, l.beamNo))
               .limit(1);
-            if (!canKnotBeam(cur?.statusWrk, cur?.loomNo, loomNo, cur?.shed, l.shdHash)) continue;
+            if (!canNewlyKnotBeam(cur?.statusWrk)) continue;
             await assertLoomAvailable(tx, l.beamNo, l.shdHash, loomNo);
+            await releaseOtherLooms(tx, l.beamNo, l.shdHash, loomNo);
             await tx
               .update(schema.looms)
               .set({ statusWrk: "RUNNING", currentBeam: l.beamNo, ...(l.knContNo ? { currentContract: l.knContNo } : {}) })
@@ -903,9 +909,6 @@ export default async function KnottingPage({
         beam_length: b.beamLength,
         ends: b.ends,
         beam_status: b.statusWrk,
-        ...(b.statusWrk?.toUpperCase() === "R-CUT" && b.loomNo != null && b.shed
-          ? { lm_hash: `${b.shed}|${b.loomNo}`, shd_hash: b.shed }
-          : {}),
       },
     ]),
   );
@@ -1000,7 +1003,7 @@ export default async function KnottingPage({
   });
   const allLoomPickerRows = loomRows.map(loomRowOf);
   // Include an R-CUT beam's occupied loom so that beam can be re-knotted there.
-  // Server validation still rejects another beam or a different loom.
+  // Server validation still rejects another beam on that loom.
   const selectableLoomPickerRows = allLoomPickerRows.filter((r) => {
     const holder = busyLooms.get(r.value);
     return !holder || (beamStatusByNo.get(holder) ?? "").toUpperCase() === "R-CUT";
@@ -1113,10 +1116,10 @@ export default async function KnottingPage({
                 Beam <span className="mono">{params.beam}</span> is {params.st || "not LOADED"}.{" "}
                 {params.st === "EMPTY" || params.st === "NOT FOUND"
                   ? "Save it on Warped Beam Receiving first — that marks it LOADED, then it can be knotted."
-                  : "A mounted R-CUT beam can only be re-knotted on its current loom; other mounted beams cannot be selected."}
+                  : "It is still running on a loom. Only LOADED or R-CUT beams can be knotted."}
               </>
             ) : (
-              "Cannot mount — choose a LOADED beam or an R-CUT beam on its current loom."
+              "Cannot mount from this bill — the beam is not LOADED, or it is R-CUT on a different loom. Enter it on a new knotting bill."
             )}
           </div>
         )}
