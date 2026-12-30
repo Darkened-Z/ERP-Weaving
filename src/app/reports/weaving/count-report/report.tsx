@@ -73,11 +73,33 @@ export async function CountsAccountsReport({
     .where(and(...seedConds))
     .groupBy(schema.extYarnSalVoucher.party, schema.extYarnSalVoucherLine.count);
 
-  // Consumed — packi-parchi count consumption, by sale party + count.
+  // Purchase side (owner 2026-12-30): the mirror of the sale side. We SEND the
+  // weaver yarn (yarn sale) and the cloth it returns, booked in Grey Purchase In
+  // Stock, is what consumed it. On the sale side the customer's yarn comes in on
+  // the purchase book and Pakki Parchi consumes it.
+  const purchaseSide = partyScope === "grey-conv-contract";
+
+  // Consumed — by party + count.
   const consConds = [gte(schema.extPackiParchi.vDate, from), lte(schema.extPackiParchi.vDate, to)];
   if (party) { const pat = `%${escLike(party)}%`; consConds.push(sql`${schema.extPackiParchi.saleParty} LIKE ${pat} ESCAPE '\\'`); }
   if (count) consConds.push(eq(schema.extPackiParchiCount.code, count));
-  const consAgg = await db
+  const stockConds = [
+    eq(schema.extGodownStock.type, "STOCK"),
+    gte(schema.extGodownStock.vDate, from),
+    lte(schema.extGodownStock.vDate, to),
+  ];
+  if (party) { const pat = `%${escLike(party)}%`; stockConds.push(sql`${schema.extGodownStock.purchaseParty} LIKE ${pat} ESCAPE '\\'`); }
+  if (count) stockConds.push(eq(schema.extGodownStockCount.code, count));
+  const consAgg = purchaseSide ? await db
+    .select({
+      party: schema.extGodownStock.purchaseParty,
+      count: schema.extGodownStockCount.code,
+      lbs: sql<number>`coalesce(sum(${schema.extGodownStockCount.totLbs}), 0)`,
+    })
+    .from(schema.extGodownStockCount)
+    .innerJoin(schema.extGodownStock, eq(schema.extGodownStockCount.stockId, schema.extGodownStock.id))
+    .where(and(...stockConds))
+    .groupBy(schema.extGodownStock.purchaseParty, schema.extGodownStockCount.code) : await db
     .select({
       party: schema.extPackiParchi.saleParty,
       count: schema.extPackiParchiCount.code,
@@ -169,6 +191,7 @@ export async function CountsAccountsReport({
   // Rate is what the BAGS WERE BOUGHT AT, so it is weighted over the purchase
   // book alone — a sale is yarn going out, not a second purchase at a new price.
   const purValueByKey = new Map<string, number>();
+  const salValueByKey = new Map<string, number>();
   const valueByKey = new Map<string, number>();
   for (const sr of scopedSeedRows) map.set(key(sr.party, sr.count), blank(sr.party, sr.count));
   for (const s of seedAgg) {
@@ -176,6 +199,7 @@ export async function CountsAccountsReport({
     const k = key(pt, c);
     const r = map.get(k) ?? blank(pt, c);
     r.salLbs += s.lbs;
+    salValueByKey.set(k, (salValueByKey.get(k) ?? 0) + s.amt);
     valueByKey.set(k, (valueByKey.get(k) ?? 0) + s.amt);
     map.set(k, r);
   }
@@ -200,10 +224,13 @@ export async function CountsAccountsReport({
     // a sale as a negative bag figure and totals the two. In 500, out 100,
     // total 400. Adding them would have doubled a return instead of cancelling
     // the yarn it sent back.
-    r.totalLbs = r.purLbs - r.salLbs;
+    // On the purchase side it is the other way round: sent to the weaver less
+    // returned, at the rate it was sent at.
+    r.totalLbs = purchaseSide ? r.salLbs - r.purLbs : r.purLbs - r.salLbs;
     r.bags = r.totalLbs / 100;
-    const purVal = purValueByKey.get(k) ?? 0;
-    r.rate = r.purLbs > 0 ? purVal / r.purLbs : 0;
+    const sentLbs = purchaseSide ? r.salLbs : r.purLbs;
+    const sentVal = (purchaseSide ? salValueByKey : purValueByKey).get(k) ?? 0;
+    r.rate = sentLbs > 0 ? sentVal / sentLbs : 0;
   }
   // Outside the scope the mill asked for, a row is noise: the Sale report is
   // about the parties committed on a SALE contract, not everyone who happened
@@ -222,7 +249,7 @@ export async function CountsAccountsReport({
     .filter((r) => r.totalLbs !== 0 || r.consumedLbs !== 0);
   for (const r of rows) {
     r.balLbs = r.totalLbs - r.consumedLbs;
-    r.amount = r.balLbs * r.rate;
+    r.amount = r.balLbs * r.rate || 0;
   }
   rows.sort((a, b) => a.party.localeCompare(b.party) || a.count.localeCompare(b.count));
 
@@ -238,10 +265,11 @@ export async function CountsAccountsReport({
   // Bags open their own detail, the way L opens the count ledger: the yarn
   // movement behind the figure — every purchase that brought bags in and every
   // sale that took them out, for this party and count.
+  const sideQs = purchaseSide ? "&side=purchase" : "";
   const bagsHref = (pt: string, c: string) =>
-    `/reports/yarn/sale-register?party=${encodeURIComponent(pt)}&count=${encodeURIComponent(c)}&from=${from}&to=${to}`;
+    `/reports/yarn/sale-register?party=${encodeURIComponent(pt)}&count=${encodeURIComponent(c)}&from=${from}&to=${to}${sideQs}`;
   const ledgerHref = (pt: string, c: string) =>
-    `/reports/weaving/count-report/ledger?party=${encodeURIComponent(pt)}&count=${encodeURIComponent(c)}&from=${from}&to=${to}`;
+    `/reports/weaving/count-report/ledger?party=${encodeURIComponent(pt)}&count=${encodeURIComponent(c)}&from=${from}&to=${to}${sideQs}`;
 
   return (
     <Shell active={navKey}>
@@ -345,7 +373,7 @@ export async function CountsAccountsReport({
                             Conv Lgr
                           </a>
                           <a
-                            href={`/reports/yarn/sale-register?party=${encodeURIComponent(pt)}&from=${from}&to=${to}`}
+                            href={`/reports/yarn/sale-register?party=${encodeURIComponent(pt)}&from=${from}&to=${to}${sideQs}`}
                             className="ml-2 text-[13px] font-semibold no-print px-2 py-0.5 rounded"
                             style={{ background: "#059669", color: "#fff" }}
                           >
@@ -388,7 +416,7 @@ export async function CountsAccountsReport({
                         <td className="mono text-right px-2">
                           {sub.bags !== 0 ? (
                             <a
-                              href={`/reports/yarn/sale-register?party=${encodeURIComponent(pt)}&from=${from}&to=${to}`}
+                              href={`/reports/yarn/sale-register?party=${encodeURIComponent(pt)}&from=${from}&to=${to}${sideQs}`}
                               className="underline"
                               title="Open this party's yarn register — all counts"
                             >

@@ -20,13 +20,15 @@ const fmtMeters = (n: number | null | undefined) =>
 export default async function WeavingCountLedgerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ party?: string; count?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ party?: string; count?: string; from?: string; to?: string; side?: string }>;
 }) {
   const p = await searchParams;
   const party = p.party?.trim() ?? "";
   const count = p.count?.trim() ?? "";
   const from = p.from?.trim() || sixMonthsAgo();
   const to = p.to?.trim() || todayIso();
+  // side=purchase: a weaver we send yarn to; the lots are Grey Purchase In Stock.
+  const purchaseSide = p.side === "purchase";
   const pat = `%${escLike(party)}%`;
 
   const countMeta = count
@@ -76,15 +78,49 @@ export default async function WeavingCountLedgerPage({
   const purLbs = purRow?.lbs ?? 0;
   const purAmt = purRow?.amt ?? 0;
   const salLbs = seedRow?.lbs ?? 0;
-  const seedLbs = purLbs - salLbs;
+  const seedLbs = purchaseSide ? salLbs - purLbs : purLbs - salLbs;
   // Bags DERIVED at 100 lbs to a bag — the stored bag column is blank on live rows,
   // which is why Send read 0.00 bags next to a real lbs figure.
   const seedBags = seedLbs / 100;
-  const seedRate = purLbs > 0 ? purAmt / purLbs : 0;
+  const sentLbs = purchaseSide ? salLbs : purLbs;
+  const seedRate = sentLbs > 0 ? (purchaseSide ? seedRow?.amt ?? 0 : purAmt) / sentLbs : 0;
   const seedAmt = seedLbs * seedRate;
 
-  // Packi conversions of this party in period, then their count rows for this count.
-  const packis = party
+  type Lot = {
+    id: number; vNo: string; vDate: string; quality: string | null; than: number | null; meterNet: number | null;
+    conv: string | null; sale: string | null; printingName: string | null; ppNo: string | null; qualityPrint: string | null;
+  };
+  type CountRow = {
+    parchiId: number; type: string | null; calCount: number | null; ends: number | null; ratePerLbs: number | null;
+    wtPerMtr: number | null; totLbs: number | null; descr: string | null; brand: string | null;
+  };
+  // The lots that consumed the yarn, then their count rows for this count.
+  const stockLots = party && purchaseSide
+    ? await db
+        .select({
+          id: schema.extGodownStock.id,
+          vNo: schema.extGodownStock.vNo,
+          vDate: schema.extGodownStock.vDate,
+          quality: schema.extGodownStock.dspQuality,
+          than: schema.extGodownStock.than,
+          meterNet: schema.extGodownStock.netMeter,
+          meter: schema.extGodownStock.meter,
+          conv: schema.extGodownStock.contNo,
+          printingName: schema.extGodownStock.printingName,
+          kpNo: schema.extGodownStock.kpNo,
+        })
+        .from(schema.extGodownStock)
+        .where(and(
+          eq(schema.extGodownStock.type, "STOCK"),
+          sql`${schema.extGodownStock.purchaseParty} LIKE ${pat} ESCAPE '\\'`,
+          gte(schema.extGodownStock.vDate, from),
+          lte(schema.extGodownStock.vDate, to),
+        ))
+        .orderBy(schema.extGodownStock.vDate)
+    : [];
+  const packis: Lot[] = purchaseSide
+    ? stockLots.map((s) => ({ ...s, conv: (s.conv ?? "").trim(), meterNet: s.meterNet ?? s.meter, sale: null, ppNo: s.kpNo, qualityPrint: s.quality }))
+    : party
     ? await db
         .select({
           id: schema.extPackiParchi.id,
@@ -108,7 +144,13 @@ export default async function WeavingCountLedgerPage({
         .orderBy(schema.extPackiParchi.vDate)
     : [];
   const ids = packis.map((x) => x.id);
-  const cntRows = ids.length
+  const cntRows: CountRow[] = ids.length && purchaseSide
+    ? (await db
+        .select()
+        .from(schema.extGodownStockCount)
+        .where(and(inArray(schema.extGodownStockCount.stockId, ids), eq(schema.extGodownStockCount.code, count))))
+        .map((c) => ({ ...c, parchiId: c.stockId, descr: null, brand: null }))
+    : ids.length
     ? await db
         .select()
         .from(schema.extPackiParchiCount)
@@ -119,7 +161,7 @@ export default async function WeavingCountLedgerPage({
   for (const c of cntRows) (byParchi.get(c.parchiId) ?? byParchi.set(c.parchiId, []).get(c.parchiId)!).push(c);
 
   type Line = {
-    vNo: string; date: string; cont: string; quality: string; descr: string; brand: string; dying: string;
+    href: string; vNo: string; date: string; cont: string; quality: string; descr: string; brand: string; dying: string;
     bookNo: string; product: string;
     than: number; meters: number; warpLbs: number; weftLbs: number; totLbs: number; rate: number;
     warpCal: number; weftCal: number; warpEnds: number; weftEnds: number;
@@ -150,6 +192,7 @@ export default async function WeavingCountLedgerPage({
       if (!brand && c.brand) brand = c.brand;
     }
     lines.push({
+      href: purchaseSide ? `/external/grey/godown-stock?id=${pk.id}` : "",
       vNo: pk.vNo, date: pk.vDate, cont: pk.conv || pk.sale || "", quality: pk.quality ?? "",
       descr, brand, dying: pk.printingName ?? "", bookNo: pk.ppNo ?? "",
       product: pk.qualityPrint ?? "", than: pk.than ?? 0, meters: pk.meterNet ?? 0,
@@ -282,7 +325,7 @@ export default async function WeavingCountLedgerPage({
   });
 
   return (
-    <Shell active="w-count-report">
+    <Shell active={purchaseSide ? "ext-r-weaving-purchase" : "w-count-report"}>
       <div className="animate-in">
         <div className="flex flex-col sm:flex-row sm:items-baseline justify-between mb-4 gap-4 no-print">
           <div>
@@ -293,7 +336,7 @@ export default async function WeavingCountLedgerPage({
           </div>
           <div className="flex gap-2">
             <PrintButton />
-            <a href={`/reports/weaving/count-report?from=${from}&to=${to}`} className="btn btn-outline btn-sm">Back</a>
+            <a href={`${purchaseSide ? "/external/reports/weaving-counts-purchase" : "/reports/weaving/count-report"}?from=${from}&to=${to}`} className="btn btn-outline btn-sm">Back</a>
           </div>
         </div>
 
@@ -410,7 +453,7 @@ export default async function WeavingCountLedgerPage({
                   ...g.rows.map((l, i) => (
                     <tr key={`${g.cont}-${l.vNo}-${i}`}>
                       <td className="mono text-[12px] font-bold">
-                        {l.vNo}
+                        {l.href ? <a href={l.href} className="underline" title="Open the grey purchase voucher">{l.vNo}</a> : l.vNo}
                         {l.bookNo && <div className="font-normal text-[10px] text-[var(--muted)]">{l.bookNo}</div>}
                       </td>
                       <td className="mono text-[12px]">{l.date}</td>

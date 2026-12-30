@@ -26,6 +26,7 @@ export default async function YarnSaleRegisterPage({
     to?: string;
     party?: string;
     count?: string;
+    side?: string;
   }>;
 }) {
   await requireSession();
@@ -34,6 +35,10 @@ export default async function YarnSaleRegisterPage({
   const to = p.to?.trim() || todayIso();
   const party = p.party?.trim() ?? "";
   const count = p.count?.trim() ?? "";
+  // Opened from Counts Purchase: yarn SENT to the weaver counts up, yarn it
+  // gave back counts down, so the total equals the figure that was clicked.
+  const purchaseSide = p.side === "purchase";
+  const sgn = purchaseSide ? -1 : 1;
 
   const [partyOpts, countOpts] = await Promise.all([
     partyByNameOptions(),
@@ -144,10 +149,10 @@ export default async function YarnSaleRegisterPage({
       vNo: `${r.vNo ?? ""}`,
       vDate: r.vDate ?? "",
       party: r.party, count: r.count, brand: r.brand, loc: r.loc, doNo: r.doNo,
-      bag: (r.lbs ?? 0) / 100,
-      lbs: r.lbs ?? 0,
+      bag: (sgn * (r.lbs ?? 0)) / 100,
+      lbs: sgn * (r.lbs ?? 0),
       rate: r.rate ?? 0,
-      amt: (r.lbs ?? 0) * (r.rate ?? 0),
+      amt: sgn * (r.lbs ?? 0) * (r.rate ?? 0),
       dir: "IN" as const,
     })),
     ...salRaw.map((r) => ({
@@ -156,10 +161,10 @@ export default async function YarnSaleRegisterPage({
       vDate: r.vDate ?? "",
       party: r.party, count: r.count, brand: r.brand, loc: r.loc, doNo: r.doNo,
       // Out, so it prints negative and the column nets.
-      bag: -((r.lbs ?? 0) / 100),
-      lbs: -(r.lbs ?? 0),
+      bag: (-sgn * (r.lbs ?? 0)) / 100,
+      lbs: -sgn * (r.lbs ?? 0),
       rate: r.rate ?? 0,
-      amt: -(r.amt ?? 0),
+      amt: -sgn * (r.amt ?? 0),
       dir: "OUT" as const,
     })),
   ]
@@ -178,8 +183,9 @@ export default async function YarnSaleRegisterPage({
   const totLbs = rows.reduce((s, r) => s + r.lbs, 0);
   const totAmt = rows.reduce((s, r) => s + r.amt, 0);
   // Avg Rate is what the yarn came IN at, the same figure the mill prints.
-  const inLbs = rows.filter((r) => r.dir === "IN").reduce((s, r) => s + r.lbs, 0);
-  const inVal = rows.filter((r) => r.dir === "IN").reduce((s, r) => s + r.amt, 0);
+  const rateDir = purchaseSide ? "OUT" : "IN";
+  const inLbs = rows.filter((r) => r.dir === rateDir).reduce((s, r) => s + r.lbs, 0);
+  const inVal = rows.filter((r) => r.dir === rateDir).reduce((s, r) => s + r.amt, 0);
   const avgRate = inLbs > 0 ? inVal / inLbs : 0;
 
   const excelRows = rows.map((r) => ({
@@ -203,7 +209,7 @@ export default async function YarnSaleRegisterPage({
           <div>
             <h1 className="page-title">Yarn Sale Register</h1>
             <p className="text-[13px] text-[var(--muted)] mt-2">
-              {rows.length} lines &middot; {from} to {to} &middot; purchases in, sales out &middot; avg rate{" "}
+              {rows.length} lines &middot; {from} to {to} &middot; {purchaseSide ? "sent to the weaver, less returned" : "purchases in, sales out"} &middot; avg rate{" "}
               {fmt2(avgRate)}
             </p>
           </div>
@@ -243,6 +249,7 @@ export default async function YarnSaleRegisterPage({
           action=""
           className="border border-black p-4 mb-6 grid grid-cols-1 sm:grid-cols-6 gap-4 no-print"
         >
+          {purchaseSide && <input type="hidden" name="side" value="purchase" />}
           <div>
             <label className="label block mb-1">Date From</label>
             <DateBox name="from" defaultValue={from} className="input-box mono" />
@@ -314,7 +321,7 @@ export default async function YarnSaleRegisterPage({
                 </tr>
               ) : (
                 rows.map((r, i) => (
-                  <tr key={`${r.dir}-${r.vNo}-${i}`} style={r.dir === "OUT" ? { color: "#1d4ed8" } : undefined}>
+                  <tr key={`${r.dir}-${r.vNo}-${i}`} style={r.dir !== rateDir ? { color: "#1d4ed8" } : undefined}>
                     {/* The number opens the voucher it came from — the chain
                         runs report -> bags -> register -> the entry itself. */}
                     <td className="mono font-bold">
@@ -329,7 +336,7 @@ export default async function YarnSaleRegisterPage({
                       >
                         {r.vNo}
                       </a>
-                      <span className="text-[10px] ml-1 opacity-70">{r.dir}</span>
+                      <span className="text-[10px] ml-1 opacity-70">{purchaseSide ? (r.dir === "OUT" ? "SENT" : "BACK") : r.dir}</span>
                     </td>
                     <td className="mono">{r.vDate}</td>
                     <td>{r.party ?? "-"}</td>

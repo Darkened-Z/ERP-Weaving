@@ -31,6 +31,7 @@ export type ConvLedgerLine = {
  * balance that starts at zero on FROM. Debtors: Pakki Parchi lots (Dr conv
  * amount). Creditors (`3.03.*`): Grey Purchase In Stock lots (Cr net metres ×
  * the Pur Conv Contract's conv rate). Plus CR/CP/BR/BP/JV on the party account.
+ * Yarn is not here for either side; it is in Weaving Counts Sale / Purchase.
  * Shared by the report and the Conv Bill so both show the same balance.
  */
 export async function loadConvLedger(party: string, partyCoa: string, from: string, to: string): Promise<ConvLedgerLine[]> {
@@ -139,13 +140,11 @@ export async function loadConvLedger(party: string, partyCoa: string, from: stri
           .where(
             and(
               eq(schema.transDetail.accCode, partyCoa),
-              // A creditor who weaves for us also buys our yarn (YSV, Dr party); without it
-              // its balance never matched the account (owner 2026-11-10). Debtors' yarn
-              // lives in the Weaving Counts report, so it stays out of theirs.
-              inArray(
-                schema.transDetail.vtype,
-                partyCoa.startsWith("3.03.") ? [...CONV_LEDGER_FINANCE_TYPES, "YSV"] : [...CONV_LEDGER_FINANCE_TYPES],
-              ),
+              // Conversion and money only, for debtors and creditors alike. Yarn is in
+              // Weaving Counts (Sale / Purchase): a creditor's yarn sales used to be
+              // listed here with nothing taking the consumed yarn back out, which
+              // overstated what it owed (owner 2026-12-30, replaces 2026-11-10).
+              inArray(schema.transDetail.vtype, [...CONV_LEDGER_FINANCE_TYPES]),
               gte(schema.transMain.vdate, from),
               lte(schema.transMain.vdate, to),
               sql`COALESCE(${schema.transDetail.trnType}, ${schema.transMain.trnType}, '') != 'ADJUSTMENT'`,
