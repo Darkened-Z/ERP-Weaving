@@ -5,6 +5,7 @@ import { SECTIONS, canAccess } from "@/lib/nav";
 import { tasksToCheck } from "@/lib/task-actions";
 import { TaskCheckPopup } from "./task-check-popup";
 import { museAllowed } from "@/lib/muse/gate";
+import { IS_DEMO } from "@/lib/brand";
 
 
 function filterSections(sections: any[], allowed: string[] | null, role: string) {
@@ -47,6 +48,7 @@ export async function Shell({ children, active }: { children: React.ReactNode; a
       sessionRole={session.roleName}
       logoutAction={handleLogout}
       muse={museAllowed(session)}
+      offlineUser={!IS_DEMO && canAccess(session, "/offline") ? session.userId : null}
     >
       {children}
       <TaskCheckPopup tasks={toCheck.map((t) => ({ ...t }))} />

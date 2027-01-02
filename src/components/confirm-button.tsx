@@ -10,12 +10,14 @@ export function ConfirmButton({
   className = "btn btn-outline btn-sm",
   style,
   title,
+  formAction,
 }: {
   children: React.ReactNode;
   message?: string;
   className?: string;
   style?: React.CSSProperties;
   title?: string;
+  formAction?: (formData: FormData) => void | Promise<void>;
 }) {
   return (
     <button
@@ -23,6 +25,7 @@ export function ConfirmButton({
       className={className}
       style={style}
       title={title}
+      formAction={formAction}
       onClick={(e) => {
         if (!window.confirm(message)) e.preventDefault();
       }}

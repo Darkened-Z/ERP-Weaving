@@ -8,6 +8,8 @@ import { FormPersist } from "./form-persist";
 import { BRAND } from "@/lib/brand";
 import { MuseChat, MuseTrigger } from "./muse-chat";
 import { MuseHints } from "./muse-manager";
+import { OfflineStatus } from "./offline-status";
+import { clearOfflineData } from "@/lib/offline-store";
 
 type NavItem = { href: string; label: string; key: string; bg?: string };
 type SubSection = { label: string; items: NavItem[]; itemBg?: string };
@@ -21,6 +23,7 @@ export function ShellLayout({
   sessionRole,
   logoutAction,
   muse = false,
+  offlineUser = null,
 }: {
   children: React.ReactNode;
   sections: Section[];
@@ -30,6 +33,8 @@ export function ShellLayout({
   logoutAction: () => Promise<void>;
   /** Show the Muse assistant (top-bar button + chat panel) when the user has the Muse module. */
   muse?: boolean;
+  /** The signed-in user, when they may enter vouchers offline. */
+  offlineUser?: number | null;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -69,7 +74,7 @@ export function ShellLayout({
           <div className="text-[9px] uppercase tracking-[0.1em] text-[var(--sidebar-muted)] mt-0.5">
             {sessionRole}
           </div>
-          <form action={logoutAction}>
+          <form action={logoutAction} onSubmit={() => void clearOfflineData().catch(() => {})}>
             <button
               type="submit"
               className="mt-2 text-[10px] uppercase tracking-[0.08em] text-[var(--sidebar-muted)] hover:text-[var(--sidebar-fg)] transition-colors cursor-pointer"
@@ -98,6 +103,7 @@ export function ShellLayout({
           {muse && active !== "muse" && <MuseTrigger compact />}
         </div>
         <div className="sticky top-0 z-30 bg-white border-b border-[var(--border-light)] px-6 py-3 hidden lg:flex items-center justify-end gap-3 no-print">
+          {offlineUser !== null && <OfflineStatus userId={offlineUser} />}
           <CommandPaletteTrigger />
           {muse && active !== "muse" && <MuseTrigger />}
         </div>

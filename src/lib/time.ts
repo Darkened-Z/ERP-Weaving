@@ -23,6 +23,11 @@ export function nowTime(): string {
   return timeFmt.format(new Date());
 }
 
+/** HH:MM (24h) Karachi-local for an arbitrary Date. */
+export function karachiTime(d: Date): string {
+  return timeFmt.format(d);
+}
+
 /** Karachi-local YYYY-MM-DD for an arbitrary Date. */
 export function toKarachiDate(d: Date): string {
   return dateFmt.format(d);

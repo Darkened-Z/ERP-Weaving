@@ -195,6 +195,7 @@ export const SECTIONS = [
       { href: "/finance/advance-cheque", label: "Advance Cheque", key: "fin-advance-cheque" },
       { href: "/finance/cheque-books", label: "Cheque Books", key: "fin-cheque-books" },
       { href: "/finance/jv", label: "Journal Voucher", key: "fin-jv" },
+      { href: "/finance/offline", label: "Offline Entries", key: "fin-offline" },
       { href: "/finance/finding", label: "Find Voucher", key: "finding" },
       { href: "/finance/eod-images", label: "EOD Images", key: "eod-images" },
       { href: "/finance/images", label: "Images", key: "images" },
@@ -306,6 +307,10 @@ export function isRestricted(s: { roleName: string; allowedModules?: string[] | 
  */
 export function canAccess(s: { roleName: string; allowedModules?: string[] | null }, pathname: string): boolean {
   if (!isRestricted(s)) return true;
+  // The offline screen enters these vouchers, so any one of them opens it.
+  if (pathname === "/offline" || pathname.startsWith("/api/offline/")) {
+    return ["fin-cr", "fin-cp", "fin-br", "fin-bp"].some((k) => s.allowedModules!.includes(k));
+  }
   const key = moduleKeyForPath(pathname);
   if (key && s.allowedModules!.includes(key)) return true;
   return s.allowedModules!.some((k) => (ALSO_OPENS[k] ?? []).some((p) => pathname.startsWith(p)));
